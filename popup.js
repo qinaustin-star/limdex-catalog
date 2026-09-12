@@ -12,6 +12,8 @@ const customInput   = document.getElementById('custom-divider');
 // --- divider state ---
 let currentPreset = 'newline'; // active preset key
 let rawIds = [];               // last fetched ID array, re-joined on divider change
+let rawNames = {};             // id -> item name (for the export filter)
+let exportQuery = '';          // filter text; only matches within the export
 
 function getDivider() {
   if (currentPreset === 'newline') return '\n';
@@ -20,10 +22,34 @@ function getDivider() {
   return customInput.value.length > 0 ? customInput.value : '\n';
 }
 
+// The filter narrows the CURRENT export only — it can never surface an item
+// that didn't pass the catalog filters.
+function getFilteredIds() {
+  if (!exportQuery) return rawIds;
+  const q = exportQuery.toLowerCase();
+  return rawIds.filter(id => {
+    const name = (rawNames[String(id)] || '').toLowerCase();
+    return name.includes(q) || String(id).includes(q);
+  });
+}
+
 function renderOutput() {
   if (rawIds.length === 0) return;
-  outputEl.value = rawIds.join(getDivider());
+  outputEl.value = getFilteredIds().join(getDivider());
 }
+
+// --- export filter box ---
+const exportSearch = document.getElementById('export-search');
+exportSearch.addEventListener('input', () => {
+  exportQuery = exportSearch.value.trim();
+  renderOutput();
+  const n = getFilteredIds().length;
+  if (rawIds.length && n !== rawIds.length) {
+    countBadge.textContent = n + ' of ' + rawIds.length + ' items';
+  } else if (rawIds.length) {
+    countBadge.textContent = rawIds.length + ' item' + (rawIds.length !== 1 ? 's' : '');
+  }
+});
 
 // --- preset buttons ---
 document.querySelectorAll('.preset').forEach(btn => {
@@ -47,10 +73,14 @@ function setStatus(type, text) {
   statusText.textContent = text;
 }
 
-function setResults(ids) {
+function setResults(ids, names) {
   rawIds = ids;
+  rawNames = names || {};
+  exportSearch.style.display = ids && ids.length ? 'block' : 'none';
 
   if (!ids || ids.length === 0) {
+    exportSearch.value = '';
+    exportQuery = '';
     setStatus('error', 'No items matched the current filters.');
     outputEl.value = '';
     countBadge.style.display = 'none';
@@ -107,7 +137,7 @@ async function doExport() {
       return;
     }
 
-    setResults(response.ids);
+    setResults(response.ids, response.names);
   });
 }
 
@@ -115,13 +145,14 @@ async function doExport() {
 // Sends the raw ID list to the native host, which writes it into the
 // sibling Rolimons App's adurite.snipe_item_ids (replaces the list).
 btnAppExport.addEventListener('click', () => {
-  if (!rawIds.length) return;
+  const ids = getFilteredIds();
+  if (!ids.length) return;
   const prev = btnAppExport.textContent;
   btnAppExport.disabled = true;
   setStatus('loading', 'Sending to Rolimons App…');
   try {
     chrome.runtime.sendNativeMessage('rolimons_sync',
-      { snipe_item_ids: rawIds.map(Number) }, (response) => {
+      { snipe_item_ids: ids.map(Number) }, (response) => {
         btnAppExport.disabled = false;
         if (chrome.runtime.lastError) {
           setStatus('error',
