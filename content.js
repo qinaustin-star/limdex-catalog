@@ -296,7 +296,6 @@ function renderConfigs() {
     const item = document.createElement('div');
     item.className = 'dropdown-item config-item d-flex justify-content-between align-items-center px-2 py-1';
     item.style.cursor = 'default';
-    const safeName = escapeHtml(name);
     const label = document.createElement('span');
     label.className = 'text-truncate mr-2';
     label.style.maxWidth = '120px';
