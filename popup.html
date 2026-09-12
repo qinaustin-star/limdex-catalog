@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rolimons Export</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="logo">Rolimons <span>Export</span></div>
+    <div id="count-badge" class="count-badge" style="display:none">0 items</div>
+  </header>
+
+  <div class="body">
+    <div id="status" class="status">
+      <div class="dot"></div>
+      <span id="status-text">Open the catalog page to export</span>
+    </div>
+
+    <div class="divider-section">
+      <div class="divider-label">Divider</div>
+      <div class="divider-presets">
+        <button class="preset active" data-value="newline">New line</button>
+        <button class="preset" data-value="tab">Tab</button>
+        <button class="preset" data-value="custom">Custom</button>
+      </div>
+      <input type="text" id="custom-divider" placeholder="e.g.  ,   or  |" style="display:none">
+    </div>
+
+    <textarea id="output" placeholder="Item IDs will appear here..." readonly></textarea>
+
+    <div class="actions">
+      <button id="btn-copy" disabled>Copy</button>
+      <button id="btn-download" disabled>Download</button>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

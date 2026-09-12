@@ -1,0 +1,802 @@
+// Rolimons Catalog Custom Filters
+// Runs in the MAIN world (see manifest.json) so it has direct access to the
+// page's own globals: `item_details` and `filter_control_handler`.
+
+(function () {
+  'use strict';
+
+  if (window.__rcfInitialized) return;
+  window.__rcfInitialized = true;
+  window.deleteMode = false; // tracks delete mode state
+
+  // Load deleted items from localStorage
+  const savedDeletedItems = localStorage.getItem('rcf_deleted_items');
+  window.__rcfDeletedItems = savedDeletedItems ? new Set(JSON.parse(savedDeletedItems)) : new Set();
+
+
+  const DEBUG_PREFIX = '[Rolimons Custom Filters]';
+
+  function debounce(fn, delay) {
+    let timer = null;
+    return function (...args) {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn.apply(this, args), delay);
+    };
+  }
+
+  function waitFor(conditionFn, callback, interval = 100, timeout = 20000) {
+    const start = Date.now();
+    const id = setInterval(() => {
+      if (conditionFn()) {
+        clearInterval(id);
+        callback();
+      } else if (Date.now() - start > timeout) {
+        clearInterval(id);
+        console.warn(DEBUG_PREFIX, 'Timed out waiting for page to initialize.');
+      }
+    }, interval);
+  }
+
+  function getThresholds() {
+    const minInput = document.getElementById('filter-price-premium-min');
+    const maxInput = document.getElementById('filter-price-premium-max');
+    const min = minInput && minInput.value !== '' ? parseFloat(minInput.value) : null;
+    const max = maxInput && maxInput.value !== '' ? parseFloat(maxInput.value) : null;
+    return { min, max };
+  }
+
+  function buildUi() {
+    if (document.getElementById('custom-filters')) return; // already injected
+
+    const rangeFiltersPanel = document.getElementById('range-filters');
+    const controlGrid = document.querySelector('.filter_control_grid');
+    if (!rangeFiltersPanel || !controlGrid) {
+      console.warn(DEBUG_PREFIX, 'Could not find range-filters panel / control grid.');
+      return;
+    }
+
+    const rangeFiltersToggle = controlGrid.querySelector('[data-target="#range-filters"]');
+    const rangeFiltersButtonWrapper = rangeFiltersToggle ? rangeFiltersToggle.closest('.mr-3') : null;
+
+// --- new top-bar button ---
+const btnWrapper = document.createElement('div');
+btnWrapper.className = 'mr-3 w-100';
+btnWrapper.innerHTML =
+  '<button class="btn btn-primary rounded-0 w-100 px-1 collapsed" data-toggle="collapse" ' +
+  'data-target="#custom-filters" aria-expanded="false" aria-controls="custom-filters">Custom Filters</button>';
+
+// Also keep the custom filters button in its original place
+if (rangeFiltersButtonWrapper) {
+  rangeFiltersButtonWrapper.insertAdjacentElement('afterend', btnWrapper);
+} else {
+  controlGrid.appendChild(btnWrapper);
+}
+
+// --- Configs Dropdown ---
+const configsWrapper = document.createElement('div');
+configsWrapper.className = 'mr-3 w-100';
+configsWrapper.id = 'custom-configs-wrapper';
+configsWrapper.innerHTML = `
+  <button class="btn btn-primary dropdown-toggle text-truncate rounded-0 w-100 px-1" 
+          data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" id="config-dropdown-btn">
+    <span class="selection" id="config-dropdown-text">Configs</span>
+    <span class="caret"></span>
+  </button>
+  <div class="dropdown-menu rounded-0" style="min-width: 280px;" role="menu" aria-labelledby="config-dropdown-text" id="config-dropdown-menu">
+    <div id="configs-list-container"></div>
+    <div class="dropdown-divider"></div>
+    <div class="dropdown-item px-2 d-flex" onclick="event.stopPropagation();">
+      <input type="text" id="new-config-name" class="form-control form-control-sm mr-1" placeholder="New config...">
+      <button class="btn btn-sm btn-primary" id="new-config-btn">Add</button>
+    </div>
+  </div>
+`;
+// Insert AFTER the "Custom Filters" button
+btnWrapper.insertAdjacentElement('afterend', configsWrapper);
+
+// --- delete mode button ---
+// Styled exactly like the site's own trade-ad "Remove" button (send_trade_button).
+// It's a real "btn btn-danger", so for the selected/active look we use
+// Bootstrap's own toggle-button convention (.active class + aria-pressed)
+// rather than inventing our own color -- btn-danger already has a built-in
+// darker-red style for .active that matches its hover family.
+const deleteBtnWrapper = document.createElement('div');
+deleteBtnWrapper.style.position = 'absolute';
+deleteBtnWrapper.style.top = '50%';
+deleteBtnWrapper.style.right = '12px';
+deleteBtnWrapper.style.transform = 'translateY(-50%)';
+deleteBtnWrapper.style.zIndex = '10';
+deleteBtnWrapper.style.display = 'flex';
+deleteBtnWrapper.style.gap = '6px';
+deleteBtnWrapper.innerHTML =
+  '<a class="send_trade_button my-auto btn btn-warning shadow-none" style="padding-top: 5px; padding-bottom: 5px;" ' +
+  'role="button" id="clear-all-filters-btn" title="Clear all filters">Clear</a>' +
+  '<a class="send_trade_button my-auto btn btn-danger shadow-none" style="padding-top: 5px; padding-bottom: 5px;" ' +
+  'role="button" id="delete-mode-toggle" title="Delete mode" aria-pressed="false">Remove</a>';
+
+// Append into the top navbar itself.
+const navbar = document.querySelector('nav.navbar.bg-primary') || document.querySelector('nav.navbar') || document.body;
+navbar.appendChild(deleteBtnWrapper);
+
+// Also keep the custom filters button in its original place
+if (rangeFiltersButtonWrapper) {
+  rangeFiltersButtonWrapper.insertAdjacentElement('afterend', btnWrapper);
+} else {
+  controlGrid.appendChild(btnWrapper);
+}
+
+// Delete mode toggle handler
+const deleteToggleBtn = document.getElementById('delete-mode-toggle');
+
+// Lock the hover look to the button's own resting colors, so only the
+// "selected" (.active) state can change its color -- not mouse hover.
+// We read the colors live off the element rather than hardcoding a guess,
+// so this matches whatever send_trade_button's real resting style is.
+const restingStyle = getComputedStyle(deleteToggleBtn);
+const hoverLockStyle = document.createElement('style');
+hoverLockStyle.textContent =
+  '#delete-mode-toggle:hover:not(.active) { background-color: ' + restingStyle.backgroundColor +
+  ' !important; border-color: ' + restingStyle.borderColor + ' !important; }';
+document.head.appendChild(hoverLockStyle);
+
+deleteToggleBtn.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  window.deleteMode = !window.deleteMode;
+  deleteToggleBtn.classList.toggle('active', window.deleteMode);
+  deleteToggleBtn.setAttribute('aria-pressed', window.deleteMode ? 'true' : 'false');
+});
+
+// --- Config Management state and functions ---
+function loadConfigs() {
+  let configs = {};
+  try {
+    const raw = localStorage.getItem('rcf_saved_configs');
+    if (raw) configs = JSON.parse(raw);
+  } catch(e) {}
+  return configs;
+}
+
+function saveConfigs(configs) {
+  localStorage.setItem('rcf_saved_configs', JSON.stringify(configs));
+}
+
+function snapshotCurrentFilters() {
+  const snapshot = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key === 'rcf_deleted_items')) {
+      snapshot[key] = localStorage.getItem(key);
+    }
+  }
+  return snapshot;
+}
+
+function clearCurrentFilters() {
+  const keysToRemove = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key === 'rcf_deleted_items')) {
+      keysToRemove.push(key);
+    }
+  }
+  for (const k of keysToRemove) localStorage.removeItem(k);
+}
+
+function renderConfigs() {
+  const container = document.getElementById('configs-list-container');
+  if (!container) return;
+  container.innerHTML = '';
+  const configs = loadConfigs();
+  for (const [name, state] of Object.entries(configs)) {
+    const item = document.createElement('div');
+    item.className = 'dropdown-item config-item d-flex justify-content-between align-items-center px-2 py-1';
+    item.style.cursor = 'default';
+    item.innerHTML = `
+      <span class="text-truncate mr-2" style="max-width: 120px;" title="${name}">${name}</span>
+      <div class="d-flex">
+         <button class="btn btn-sm btn-success py-0 px-1 mr-1" data-action="load" data-name="${name}">Load</button>
+         <button class="btn btn-sm btn-warning py-0 px-1 mr-1" data-action="save" data-name="${name}">Save</button>
+         <button class="btn btn-sm btn-danger py-0 px-1" data-action="delete" data-name="${name}">X</button>
+      </div>
+    `;
+    container.appendChild(item);
+  }
+}
+
+function setupConfigListeners() {
+  console.log(DEBUG_PREFIX, 'Setting up config listeners...');
+  const configsListContainer = document.getElementById('configs-list-container');
+  const newConfigNameInput = document.getElementById('new-config-name');
+  const newConfigBtn = document.getElementById('new-config-btn');
+
+  console.log(DEBUG_PREFIX, 'configsListContainer found?', !!configsListContainer);
+
+  if (configsListContainer) renderConfigs();
+
+  if (configsListContainer) {
+    configsListContainer.addEventListener('click', (e) => {
+      e.stopPropagation();
+      console.log(DEBUG_PREFIX, 'Config list clicked', e.target);
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) {
+        console.log(DEBUG_PREFIX, 'No data-action button found in click path');
+        return;
+      }
+      const action = btn.dataset.action;
+      const name = btn.dataset.name;
+      console.log(DEBUG_PREFIX, 'Config action:', action, 'Name:', name);
+      const configs = loadConfigs();
+      
+      if (action === 'delete') {
+        delete configs[name];
+        saveConfigs(configs);
+        renderConfigs();
+        console.log(DEBUG_PREFIX, 'Config deleted');
+      } else if (action === 'save') {
+        configs[name] = snapshotCurrentFilters();
+        saveConfigs(configs);
+        renderConfigs();
+        console.log(DEBUG_PREFIX, 'Config saved');
+        btn.textContent = 'Saved!';
+        setTimeout(() => btn.textContent = 'Save', 1000);
+      } else if (action === 'load') {
+        const state = configs[name];
+        if (state) {
+          console.log(DEBUG_PREFIX, 'Loading config state:', state);
+          clearCurrentFilters();
+          for (const [k, v] of Object.entries(state)) {
+            localStorage.setItem(k, v);
+          }
+          console.log(DEBUG_PREFIX, 'Reloading page to apply...');
+          location.reload();
+        } else {
+          console.log(DEBUG_PREFIX, 'Config state was null/empty for', name);
+        }
+      }
+    });
+  }
+
+  if (newConfigBtn) {
+    newConfigBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const name = newConfigNameInput.value.trim();
+      console.log(DEBUG_PREFIX, 'Add config clicked, name:', name);
+      if (!name) return;
+      const configs = loadConfigs();
+      configs[name] = snapshotCurrentFilters();
+      saveConfigs(configs);
+      newConfigNameInput.value = '';
+      renderConfigs();
+    });
+  }
+
+  if (newConfigNameInput) {
+    newConfigNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        newConfigBtn.click();
+      }
+    });
+  }
+}
+
+// Clear All Filters button handler
+document.getElementById('clear-all-filters-btn').addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  if (!window.filters) return;
+
+  // Clear all button filters: reset window.filters and restore button visuals
+  const allButtonIds = [
+    'filter-button-asset-types-hats','filter-button-asset-types-faces','filter-button-asset-types-gears',
+    'filter-button-asset-types-hair-accessories','filter-button-asset-types-face-accessories',
+    'filter-button-asset-types-neck-accessories','filter-button-asset-types-shoulder-accessories',
+    'filter-button-asset-types-front-accessories','filter-button-asset-types-back-accessories',
+    'filter-button-asset-types-waist-accessories','filter-button-asset-types-jacket-accessories',
+    'filter-button-asset-types-sweater-accessories','filter-button-asset-types-dress-skirt-accessories',
+    'filter-button-bundle-types-shoes','filter-button-bundle-types-dynamic-head',
+    'filter-button-demand-amazing','filter-button-demand-high','filter-button-demand-normal',
+    'filter-button-demand-low','filter-button-demand-terrible','filter-button-demand-unassigned',
+    'filter-button-trend-raising','filter-button-trend-stable','filter-button-trend-lowering',
+    'filter-button-trend-unstable','filter-button-trend-unassigned',
+    'filter-button-category-only-rares','filter-button-category-only-projecteds',
+    'filter-button-category-tablets','filter-button-category-unobtainables',
+  ];
+  const allTextboxIds = [
+    'filter-value-min','filter-value-max','filter-rap-min','filter-rap-max',
+    'filter-best-price-min','filter-best-price-max',
+    'filter-available-copies-min','filter-available-copies-max',
+    'filter-premium-copies-min','filter-premium-copies-max',
+  ];
+  const textboxFilterProps = {
+    'filter-value-min':'value_min','filter-value-max':'value_max',
+    'filter-rap-min':'rap_min','filter-rap-max':'rap_max',
+    'filter-best-price-min':'best_price_min','filter-best-price-max':'best_price_max',
+    'filter-available-copies-min':'available_copies_min','filter-available-copies-max':'available_copies_max',
+    'filter-premium-copies-min':'premium_copies_min','filter-premium-copies-max':'premium_copies_max',
+  };
+
+  // Reset button states
+  for (const btnId of allButtonIds) {
+    const btn = document.getElementById(btnId);
+    if (btn) {
+      btn.classList.remove('btn-secondary');
+      btn.classList.add('btn-primary');
+      btn.setAttribute('aria-pressed', 'false');
+    }
+    // Find the matching filter key and reset window.filters
+    const filterKey = Object.keys(window.filters).find(k =>
+      btnId.replace('filter-button-', '').replace(/-/g, '_') === k.replace('show_', '')
+    );
+    if (filterKey) window.filters[filterKey] = false;
+    localStorage.removeItem('rcf_native_btn_' + btnId);
+  }
+
+  // Reset textbox states
+  for (const inputId of allTextboxIds) {
+    const input = document.getElementById(inputId);
+    if (input) input.value = '';
+    const prop = textboxFilterProps[inputId];
+    if (prop) window.filters[prop] = null;
+    localStorage.removeItem('rcf_native_txt_' + inputId);
+  }
+
+  // Reset custom premium filters
+  const minInput = document.getElementById('filter-price-premium-min');
+  const maxInput = document.getElementById('filter-price-premium-max');
+  if (minInput) minInput.value = '';
+  if (maxInput) maxInput.value = '';
+  localStorage.removeItem('rcf_premium_min');
+  localStorage.removeItem('rcf_premium_max');
+  document.getElementById('filter-button-custom-clear-all').style.display = 'none';
+
+  // Re-run filter with everything cleared
+  window.repagination_required = true;
+  window.filter_control_handler();
+});
+
+// Click handler for item cells when delete mode is active
+document.addEventListener('click', (e) => {
+  if (!window.deleteMode) return;
+  // Prevent the toggle button itself from triggering a delete
+  if (e.target.closest('#delete-mode-toggle')) return;
+
+  // Always block link navigation while in delete mode
+  const anchor = e.target.closest('a[href]');
+  if (anchor) e.preventDefault();
+
+  const cell = e.target.closest('.mix_item');
+  if (cell) {
+    e.stopPropagation();
+    // Extract bare asset ID from the <a href="/item/ITEMID"> inside the cell
+    const cellAnchor = cell.querySelector('a[href]');
+    const match = cellAnchor && cellAnchor.getAttribute('href').match(/\/item\/(\d+)/);
+    const rawId = match ? match[1] : null;
+    if (rawId && window.item_details) {
+      const fullKey = Object.keys(window.item_details).find(k => k.endsWith(':' + rawId));
+      if (fullKey) {
+        window.__rcfDeletedItems.add(fullKey);
+        localStorage.setItem('rcf_deleted_items', JSON.stringify([...window.__rcfDeletedItems]));
+        // Clean up any orphaned Bootstrap tooltips before MixItUp re-renders
+        document.querySelectorAll('.tooltip.show').forEach(t => t.remove());
+        // Let the filter hook handle removal — never touch the DOM directly.
+        // NOTE: deliberately NOT setting window.repagination_required = true
+        // here. That flag is what the price-premium filter uses to force a
+        // jump back to page 1 (correct there, since the whole matching set
+        // changes). For a single-item delete it's overkill and was the
+        // actual cause of getting bounced to page 1 on every delete.
+        window.filter_control_handler();
+      }
+    }
+    // Re-enforce the active highlight after the re-render
+    deleteToggleBtn.classList.add('active');
+  }
+});
+
+    // --- new collapsible panel ---
+    const panel = document.createElement('div');
+    panel.className = 'mb-3 w-100 collapse';
+    panel.id = 'custom-filters';
+    panel.style.backgroundColor = 'rgb(48, 54, 60)';
+    panel.innerHTML = `
+      <div class="d-flex justify-content-between">
+        <div class="mt-auto ml-2 small" style="color: #adadad;">Custom Filters</div>
+        <div class="d-flex">
+          <div class="ml-1" data-toggle="tooltip" title="Clear custom filters">
+            <a class="filter-pane-top-button btn btn-primary" id="filter-button-custom-clear-all">
+              <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="1.25em" height="1.25em" style="vertical-align: -0.125em;-ms-transform: rotate(360deg); -webkit-transform: rotate(360deg); transform: rotate(360deg);" preserveAspectRatio="xMidYMid meet" viewBox="0 0 24 24"><path d="M20 16V4H8v12h12m2 0a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4c0-1.11.89-2 2-2h12a2 2 0 0 1 2 2v12m-6 4v2H4a2 2 0 0 1-2-2V7h2v13h12z" fill="#fff"></path></svg>
+            </a>
+          </div>
+          <div data-toggle="tooltip" title="Close">
+            <div data-toggle="collapse" data-target="#custom-filters" role="button" aria-expanded="true" aria-controls="custom-filters">
+              <div class="filter-pane-top-button btn btn-primary" id="filter-button-custom-pane-close">
+                <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="1.25em" height="1.25em" style="vertical-align: -0.125em;-ms-transform: rotate(360deg); -webkit-transform: rotate(360deg); transform: rotate(360deg);" preserveAspectRatio="xMidYMid meet" viewBox="0 0 24 24"><path d="M10.657 12.071L5 6.414L6.414 5l5.657 5.657L17.728 5l1.414 1.414l-5.657 5.657l5.657 5.657l-1.414 1.414l-5.657-5.657l-5.657 5.657L5 17.728z" fill="#fff" fill-rule="evenodd"></path></svg>
+               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap" style="background-color: #30363c; padding-top: 8px;">
+        <div class="filter-range-pair">
+          <div>
+            <div class="stat-textbox-title-small">Min Price Premium %</div>
+            <input class="filter-text-box form-control" id="filter-price-premium-min" type="number" data-field="min">
+          </div>
+          <div style="margin-left: 6px;">
+            <div class="stat-textbox-title-small">Max Price Premium %</div>
+            <input class="filter-text-box form-control" id="filter-price-premium-max" type="number" data-field="max">
+          </div>
+        </div>
+      </div>
+    `;
+
+    rangeFiltersPanel.insertAdjacentElement('afterend', panel);
+
+    // Instead of manual debounce, we trigger the NATIVE filter handler.
+    // The native handler will perfectly reflow, sort, and paginate the data.
+    const triggerNativeFilterUpdate = debounce(() => {
+      window.repagination_required = true;
+      window.filter_control_handler();
+    }, 400);
+
+    document.getElementById('filter-button-custom-clear-all').style.display = 'none';
+        const minInput = document.getElementById('filter-price-premium-min');
+        const maxInput = document.getElementById('filter-price-premium-max');
+
+        // Restore custom filter values
+        const savedMin = localStorage.getItem('rcf_premium_min');
+        if (savedMin) minInput.value = savedMin;
+        const savedMax = localStorage.getItem('rcf_premium_max');
+        if (savedMax) maxInput.value = savedMax;
+
+        const updateClearButtonVisibility = () => {
+          const minVal = minInput.value;
+          const maxVal = maxInput.value;
+          if (minVal || maxVal) {
+            document.getElementById('filter-button-custom-clear-all').style.display = 'inline-block';
+          } else {
+            document.getElementById('filter-button-custom-clear-all').style.display = 'none';
+          }
+        };
+        updateClearButtonVisibility();
+
+        // Attach to input events
+        minInput.addEventListener('input', (e) => {
+          localStorage.setItem('rcf_premium_min', e.target.value);
+          updateClearButtonVisibility();
+          triggerNativeFilterUpdate();
+        });
+        maxInput.addEventListener('input', (e) => {
+          localStorage.setItem('rcf_premium_max', e.target.value);
+          updateClearButtonVisibility();
+          triggerNativeFilterUpdate();
+        });
+        // Also reset visibility when clear button clicked
+        document.getElementById('filter-button-custom-clear-all').addEventListener('click', () => {
+          minInput.value = '';
+          maxInput.value = '';
+          localStorage.removeItem('rcf_premium_min');
+          localStorage.removeItem('rcf_premium_max');
+          updateClearButtonVisibility();
+          window.repagination_required = true;
+          window.filter_control_handler();
+        });
+
+        // If we restored any custom values, instantly trigger the filter logic.
+        if (savedMin || savedMax) {
+          triggerNativeFilterUpdate();
+        }
+
+        // --- Native Filters Persistence ---
+        // We directly mutate window.filters (which filter_control_handler reads from)
+        // and call update_filter_button_visual_state (which updates the button visuals).
+        // This matches exactly what catalog12.js does internally on each button click.
+
+        // Map of button IDs to their filter_key in window.filters
+        const BUTTON_FILTER_MAP = {
+          'filter-button-asset-types-hats': 'show_asset_types_hats',
+          'filter-button-asset-types-faces': 'show_asset_types_faces',
+          'filter-button-asset-types-gears': 'show_asset_types_gears',
+          'filter-button-asset-types-hair-accessories': 'show_asset_types_hair_accessories',
+          'filter-button-asset-types-face-accessories': 'show_asset_types_face_accessories',
+          'filter-button-asset-types-neck-accessories': 'show_asset_types_neck_accessories',
+          'filter-button-asset-types-shoulder-accessories': 'show_asset_types_shoulder_accessories',
+          'filter-button-asset-types-front-accessories': 'show_asset_types_front_accessories',
+          'filter-button-asset-types-back-accessories': 'show_asset_types_back_accessories',
+          'filter-button-asset-types-waist-accessories': 'show_asset_types_waist_accessories',
+          'filter-button-asset-types-jacket-accessories': 'show_asset_types_jacket_accessories',
+          'filter-button-asset-types-sweater-accessories': 'show_asset_types_sweater_accessories',
+          'filter-button-asset-types-dress-skirt-accessories': 'show_asset_types_dress_skirt_accessories',
+          'filter-button-bundle-types-shoes': 'show_bundle_types_shoes',
+          'filter-button-bundle-types-dynamic-head': 'show_bundle_types_dynamic_head',
+          'filter-button-demand-amazing': 'show_demand_amazing',
+          'filter-button-demand-high': 'show_demand_high',
+          'filter-button-demand-normal': 'show_demand_normal',
+          'filter-button-demand-low': 'show_demand_low',
+          'filter-button-demand-terrible': 'show_demand_terrible',
+          'filter-button-demand-unassigned': 'show_demand_unassigned',
+          'filter-button-trend-raising': 'show_trend_raising',
+          'filter-button-trend-stable': 'show_trend_stable',
+          'filter-button-trend-lowering': 'show_trend_lowering',
+          'filter-button-trend-unstable': 'show_trend_unstable',
+          'filter-button-trend-unassigned': 'show_trend_unassigned',
+          'filter-button-category-only-rares': 'show_category_only_rares',
+          'filter-button-category-only-projecteds': 'show_category_only_projecteds',
+          'filter-button-category-tablets': 'show_category_tablets',
+          'filter-button-category-unobtainables': 'show_category_unobtainables',
+        };
+
+        // Map of textbox IDs to their filters property name
+        const TEXTBOX_FILTER_MAP = {
+          'filter-value-min': 'value_min',
+          'filter-value-max': 'value_max',
+          'filter-rap-min': 'rap_min',
+          'filter-rap-max': 'rap_max',
+          'filter-best-price-min': 'best_price_min',
+          'filter-best-price-max': 'best_price_max',
+          'filter-available-copies-min': 'available_copies_min',
+          'filter-available-copies-max': 'available_copies_max',
+          'filter-premium-copies-min': 'premium_copies_min',
+          'filter-premium-copies-max': 'premium_copies_max',
+        };
+
+        let anyNativeRestored = false;
+
+        // Restore button filters
+        for (const [btnId, filterKey] of Object.entries(BUTTON_FILTER_MAP)) {
+          const saved = localStorage.getItem('rcf_native_btn_' + btnId);
+          if (saved === 'true') {
+            // Directly mutate window.filters (what filter_control_handler reads)
+            if (window.filters) window.filters[filterKey] = true;
+            // Update the button's visual state (what update_filter_button_visual_state does)
+            const btn = document.getElementById(btnId);
+            if (btn) {
+              btn.classList.remove('btn-primary');
+              btn.classList.add('btn-secondary');
+              btn.setAttribute('aria-pressed', 'true');
+            }
+            anyNativeRestored = true;
+          }
+        }
+
+        // Save button state to localStorage on click (capture phase to beat stopPropagation)
+        document.addEventListener('click', (e) => {
+          const btn = e.target.closest('.filter-button');
+          if (btn && btn.id && BUTTON_FILTER_MAP[btn.id]) {
+            // Read state after a tick so the site's click handler has run first
+            setTimeout(() => {
+              const isActive = window.filters && window.filters[BUTTON_FILTER_MAP[btn.id]];
+              localStorage.setItem('rcf_native_btn_' + btn.id, isActive ? 'true' : 'false');
+            }, 50);
+          }
+        }, true);
+
+        // Restore textbox filters
+        for (const [inputId, filterProp] of Object.entries(TEXTBOX_FILTER_MAP)) {
+          const saved = localStorage.getItem('rcf_native_txt_' + inputId);
+          if (saved !== null && saved !== '' && saved !== 'null') {
+            const numVal = parseFloat(saved);
+            if (!isNaN(numVal)) {
+              // Set the DOM value so the user sees it
+              const input = document.getElementById(inputId);
+              if (input) input.value = numVal;
+              // Directly set window.filters so filter_control_handler applies it
+              if (window.filters) window.filters[filterProp] = numVal;
+              anyNativeRestored = true;
+            }
+          }
+        }
+
+        // Save textbox values on change (capture phase)
+        document.addEventListener('keyup', (e) => {
+          const input = e.target;
+          if (input && input.id && TEXTBOX_FILTER_MAP[input.id]) {
+            localStorage.setItem('rcf_native_txt_' + input.id, input.value);
+          }
+        }, true);
+        document.addEventListener('change', (e) => {
+          const input = e.target;
+          if (input && input.id && TEXTBOX_FILTER_MAP[input.id]) {
+            localStorage.setItem('rcf_native_txt_' + input.id, input.value);
+          }
+        }, true);
+
+        // Also hook into the "Clear All" button to wipe our localStorage copies
+        const nativeClearBtn = document.getElementById('filter-button-ranges-clear-all');
+        if (nativeClearBtn) {
+          nativeClearBtn.addEventListener('click', () => {
+            for (const inputId of Object.keys(TEXTBOX_FILTER_MAP)) {
+              localStorage.removeItem('rcf_native_txt_' + inputId);
+            }
+          }, true);
+        }
+
+        // If any native filters were restored, re-run filter_control_handler to apply them
+        if (anyNativeRestored) {
+          window.repagination_required = true;
+          window.filter_control_handler();
+        }
+
+        // Initialize our Config Dropdown UI listeners now that the elements are in the DOM
+        setupConfigListeners();
+  }
+
+
+
+  function injectDataLayerHook() {
+    if (typeof window.filter_control_handler !== 'function') {
+      console.error(DEBUG_PREFIX, 'Could not find window.filter_control_handler to hook!');
+      return;
+    }
+
+    const original_filter_control_handler = window.filter_control_handler;
+
+    window.filter_control_handler = function() {
+      const { min, max } = getThresholds();
+      const hasDeleted = window.__rcfDeletedItems && window.__rcfDeletedItems.size > 0;
+
+      // If no custom filters at all, run natively
+      if (min === null && max === null && !hasDeleted) {
+        return original_filter_control_handler.apply(this, arguments);
+      }
+
+      console.log(DEBUG_PREFIX, `Intercepted filter request. Injecting Premium thresholds (Min: ${min}, Max: ${max}). Deleted: ${window.__rcfDeletedItems ? window.__rcfDeletedItems.size : 0}.`);
+      if (hasDeleted) {
+        console.log(DEBUG_PREFIX, 'Deleted Set contents:', [...window.__rcfDeletedItems]);
+        const sampleKeys = Object.keys(window.item_details).slice(0, 3);
+        console.log(DEBUG_PREFIX, 'Sample item_details keys:', sampleKeys);
+      }
+
+      // 1. Backup the true data
+      const real_item_details = window.item_details;
+      
+      // 2. Create the filtered dataset
+      const filtered_item_details = {};
+      let hiddenCount = 0;
+      let shownCount = 0;
+
+      for (const key in real_item_details) {
+        // Skip permanently deleted items
+        if (hasDeleted && window.__rcfDeletedItems.has(String(key))) {
+          hiddenCount++;
+          continue;
+        }
+
+        // If no price filter active, just pass through (only deletion filtering needed)
+        if (min === null && max === null) {
+          filtered_item_details[key] = real_item_details[key];
+          shownCount++;
+          continue;
+        }
+
+        const item = real_item_details[key];
+        // Rolimons data index mappings: Best Price = 5, RAP = 8, Value = 22
+        const bestPrice = item[5];
+        const rap = item[8];
+        const value = item[22];
+
+        // Ensure we have a valid positive Best Price
+        if (typeof bestPrice !== 'number' || bestPrice <= 0) {
+           hiddenCount++;
+           continue; 
+        }
+
+        // Base defaults to value, falling back to rap if value isn't sane
+        const base = (typeof value === 'number' && value > 0) ? value : rap;
+        if (typeof base !== 'number' || base <= 0) {
+           hiddenCount++;
+           continue; 
+        }
+
+        const pct = ((bestPrice - base) / base) * 100;
+        const passMin = min === null || pct >= min;
+        const passMax = max === null || pct <= max;
+
+        if (passMin && passMax) {
+          filtered_item_details[key] = item;
+          shownCount++;
+        } else {
+          hiddenCount++;
+        }
+      }
+
+      console.log(DEBUG_PREFIX, `Trojan Data injected! Hidden: ${hiddenCount}, Passing: ${shownCount}`);
+
+      // 3. Swap the data mid-flight
+      window.item_details = filtered_item_details;
+
+      // 4. Run the vanilla script (it will seamlessly use the filtered data and update pagination perfectly!)
+      try {
+        original_filter_control_handler.apply(this, arguments);
+      } catch (err) {
+        console.error(DEBUG_PREFIX, 'Vanilla script crashed during hooked execution:', err);
+      }
+
+      // 5. Instantly restore the true data so we don't permanently corrupt the global state
+      window.item_details = real_item_details;
+
+      // 6. Save the allowed items array to localStorage so the Deals page can read it
+      // getExportIds is hoisted/available here and returns exactly what passed all filters
+      try {
+        localStorage.setItem('rcf_allowed_items', JSON.stringify(getExportIds()));
+      } catch (e) {
+        console.error(DEBUG_PREFIX, 'Failed to save allowed items for Deals page', e);
+      }
+    };
+    
+    console.log(DEBUG_PREFIX, 'Successfully deployed Data Layer Hook on filter_control_handler!');
+  }
+
+  // Returns an array of numeric asset IDs that pass ALL currently active filters:
+  // native Rolimons filters (via displayable_item_array), our custom price premium
+  // filter, and the deleted-items set. Called by the popup via postMessage bridge.
+  function getExportIds() {
+    if (!window.displayable_item_array || !Array.isArray(window.displayable_item_array)) {
+      console.warn(DEBUG_PREFIX, 'displayable_item_array not available for export.');
+      return [];
+    }
+
+    const { min, max } = getThresholds();
+    const hasDeleted = window.__rcfDeletedItems && window.__rcfDeletedItems.size > 0;
+    const hasCustomFilter = min !== null || max !== null;
+
+    const ids = [];
+
+    for (const entry of window.displayable_item_array) {
+      const key = entry.key;
+      const id  = entry.id;
+
+      // Strip deleted items
+      if (hasDeleted && window.__rcfDeletedItems.has(String(key))) continue;
+
+      // Apply our custom price premium filter if active
+      if (hasCustomFilter) {
+        // Use item_details for raw numeric values (displayable_item_array has formatted strings)
+        const item = window.item_details && window.item_details[key];
+        if (!item) continue;
+
+        const bestPrice = item[5];
+        const rap       = item[8];
+        const value     = item[22];
+
+        if (typeof bestPrice !== 'number' || bestPrice <= 0) continue;
+        const base = (typeof value === 'number' && value > 0) ? value : rap;
+        if (typeof base !== 'number' || base <= 0) continue;
+
+        const pct = ((bestPrice - base) / base) * 100;
+        if (min !== null && pct < min) continue;
+        if (max !== null && pct > max) continue;
+      }
+
+      ids.push(id);
+    }
+
+    return ids;
+  }
+
+  // Listen for export requests from the isolated-world bridge script,
+  // which relays messages from the popup. postMessage is the only way to
+  // cross the MAIN-world / ISOLATED-world boundary.
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || !e.data || e.data.type !== 'RCF_EXPORT_REQUEST') return;
+    const ids = getExportIds();
+    window.postMessage({ type: 'RCF_EXPORT_RESPONSE', ids }, '*');
+  });
+
+  function init() {
+    buildUi();
+    injectDataLayerHook();
+    console.log(DEBUG_PREFIX, 'Initialized.');
+  }
+
+  waitFor(
+    () =>
+      window.item_details &&
+      typeof window.filter_control_handler === 'function' &&
+      document.getElementById('range-filters') &&
+      document.querySelector('.filter_control_grid'),
+    init
+  );
+})();
