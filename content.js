@@ -9,10 +9,19 @@
   window.__rcfInitialized = true;
   window.deleteMode = false; // tracks delete mode state
 
-  // Load deleted items from localStorage
-  const savedDeletedItems = localStorage.getItem('rcf_deleted_items');
-  window.__rcfDeletedItems = savedDeletedItems ? new Set(JSON.parse(savedDeletedItems)) : new Set();
-
+  // Load deleted items from localStorage (guarded: a corrupt value must
+  // never kill the whole script at startup)
+  window.__rcfDeletedItems = new Set();
+  try {
+    const savedDeletedItems = localStorage.getItem('rcf_deleted_items');
+    if (savedDeletedItems) {
+      const parsed = JSON.parse(savedDeletedItems);
+      if (Array.isArray(parsed)) window.__rcfDeletedItems = new Set(parsed);
+    }
+  } catch (e) {
+    console.warn('[Rolimons Custom Filters]', 'Discarding corrupt rcf_deleted_items', e);
+    try { localStorage.removeItem('rcf_deleted_items'); } catch (_) {}
+  }
 
   const DEBUG_PREFIX = '[Rolimons Custom Filters]';
 
@@ -118,13 +127,6 @@ deleteBtnWrapper.innerHTML =
 const navbar = document.querySelector('nav.navbar.bg-primary') || document.querySelector('nav.navbar') || document.body;
 navbar.appendChild(deleteBtnWrapper);
 
-// Also keep the custom filters button in its original place
-if (rangeFiltersButtonWrapper) {
-  rangeFiltersButtonWrapper.insertAdjacentElement('afterend', btnWrapper);
-} else {
-  controlGrid.appendChild(btnWrapper);
-}
-
 // Delete mode toggle handler
 const deleteToggleBtn = document.getElementById('delete-mode-toggle');
 
@@ -192,14 +194,24 @@ function renderConfigs() {
     const item = document.createElement('div');
     item.className = 'dropdown-item config-item d-flex justify-content-between align-items-center px-2 py-1';
     item.style.cursor = 'default';
-    item.innerHTML = `
-      <span class="text-truncate mr-2" style="max-width: 120px;" title="${name}">${name}</span>
-      <div class="d-flex">
-         <button class="btn btn-sm btn-success py-0 px-1 mr-1" data-action="load" data-name="${name}">Load</button>
-         <button class="btn btn-sm btn-warning py-0 px-1 mr-1" data-action="save" data-name="${name}">Save</button>
-         <button class="btn btn-sm btn-danger py-0 px-1" data-action="delete" data-name="${name}">X</button>
-      </div>
-    `;
+    const safeName = escapeHtml(name);
+    const label = document.createElement('span');
+    label.className = 'text-truncate mr-2';
+    label.style.maxWidth = '120px';
+    label.title = name;
+    label.textContent = name;
+    const btns = document.createElement('div');
+    btns.className = 'd-flex';
+    for (const [action, cls, text] of [['load', 'btn-success', 'Load'], ['save', 'btn-warning', 'Save'], ['delete', 'btn-danger', 'X']]) {
+      const b = document.createElement('button');
+      b.className = 'btn btn-sm ' + cls + ' py-0 px-1' + (action === 'delete' ? '' : ' mr-1');
+      b.dataset.action = action;
+      b.dataset.name = name;
+      b.textContent = text;
+      btns.appendChild(b);
+    }
+    item.appendChild(label);
+    item.appendChild(btns);
     container.appendChild(item);
   }
 }

@@ -70,8 +70,9 @@
     return item_array.filter((item, index) => filteredIds.includes(idArray[index]));
   }
 
-  // Hook window.draw_item_grid
-  if (typeof window.draw_item_grid === 'function') {
+  // Hook window.draw_item_grid (retry: deals5.js may load after us, and an
+  // unhooked grid would leave the injected toggles silently dead)
+  function hookDrawItemGrid() {
     const original_draw_item_grid = window.draw_item_grid;
     window.draw_item_grid = function (item_array) {
       if (!Array.isArray(item_array)) {
@@ -81,6 +82,20 @@
       return original_draw_item_grid.call(this, filtered);
     };
     console.log(DEBUG_PREFIX, 'window.draw_item_grid hooked.');
+  }
+  if (typeof window.draw_item_grid === 'function') {
+    hookDrawItemGrid();
+  } else {
+    const hookStart = Date.now();
+    const hookId = setInterval(() => {
+      if (typeof window.draw_item_grid === 'function') {
+        clearInterval(hookId);
+        hookDrawItemGrid();
+      } else if (Date.now() - hookStart > 10000) {
+        clearInterval(hookId);
+        console.warn(DEBUG_PREFIX, 'Timed out waiting for window.draw_item_grid; toggles will be inert.');
+      }
+    }, 100);
   }
 
   function triggerRedraw() {

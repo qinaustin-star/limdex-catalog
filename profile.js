@@ -10,7 +10,6 @@
 
   // Whether catalog filter is active
   let catalogLimitedsActive = false;
-  let _suppressDeactivation = false;
 
   function waitFor(conditionFn, callback, interval, timeout) {
     interval = interval || 100;
@@ -86,14 +85,16 @@
       a.classList.add('active');
 
       // Always switch to Limiteds tab first so mixer_asset_list has limiteds data,
-      // then apply catalog filter. Use a flag to suppress our own deactivation listener.
+      // then apply catalog filter. Native tab clicks fire our deactivation
+      // listener, so re-assert our active state afterwards.
       const limitedsLink = limitedsNavItem.querySelector('a[data-toggle="tab"]');
       if (limitedsLink) {
-        _suppressDeactivation = true;
-        $(limitedsLink).tab('show');
-        // tab('show') is synchronous in Bootstrap 4, reset flag immediately
-        _suppressDeactivation = false;
-        // Re-apply our active state since tab('show') may have set limitedsLink as active
+        if (typeof window.$ === 'function' && typeof $(limitedsLink).tab === 'function') {
+          $(limitedsLink).tab('show');
+        } else {
+          limitedsLink.click();
+        }
+        // Re-apply our active state since the tab switch may have set limitedsLink as active
         document.querySelectorAll('a[data-toggle="tab"]').forEach(t => t.classList.remove('active'));
         a.classList.add('active');
       }
