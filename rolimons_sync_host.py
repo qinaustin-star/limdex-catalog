@@ -3,10 +3,12 @@ r"""Chrome Native Messaging host: Rolimons Extension -> Rolimons App sync.
 
 Chrome launches this script (via run_host.bat) and writes length-prefixed
 JSON messages on stdin: 4-byte little-endian u32 length + UTF-8 JSON body.
-Each message carries {snipe_item_ids: [..]}; we write them into the sibling
-Rolimons App's adurite.snipe_item_ids so the Deals service picks them up on
-its next cycle (it re-reads config.json every poll). Works while the App is
-closed too - the next launch just reads the updated file.
+Each message carries {snipe_item_ids: [..]}; we stage them into the sibling
+Rolimons App's adurite.pending_app_export (the App's Deals-tab "App Export"
+button then copies the staged set into snipe_item_ids). The Deals service
+picks snipe changes up on its next cycle (it re-reads config.json every
+poll). Works while the App is closed too - the next launch just reads the
+updated file.
 
 The frozen exe reads dist\data\config.json while source runs read the tree
 config - when both exist we merge into BOTH so either launch mode stays fresh.
@@ -17,6 +19,7 @@ import json
 import os
 import struct
 import sys
+import time
 
 HOST_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -90,7 +93,11 @@ def handle_message(raw):
             ad = cfg.setdefault("adurite", {})
             if not isinstance(ad, dict):
                 raise ValueError("adurite section is not an object")
-            ad["snipe_item_ids"] = ids
+            # STAGING only: the App's Deals-tab "App Export" button is what
+            # actually copies this into snipe_item_ids. Never touch the live
+            # snipe list here.
+            ad["pending_app_export"] = {"ids": ids,
+                                        "saved_at": int(time.time())}
             tmp = "%s.host-%d.tmp" % (path, os.getpid())
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(cfg, fh, indent=2)
