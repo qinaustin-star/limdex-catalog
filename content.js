@@ -1086,15 +1086,7 @@ document.addEventListener('click', (e) => {
   window.addEventListener('message', (e) => {
     if (e.source !== window || !e.data || e.data.type !== 'RCF_EXPORT_REQUEST') return;
     const ids = getExportIds();
-    // name map so the popup can search within the export by item name
-    const names = {};
-    if (window.item_details && window.displayable_item_array) {
-      for (const entry of window.displayable_item_array) {
-        const item = window.item_details[entry.key];
-        if (item) names[String(entry.id)] = item[0];
-      }
-    }
-    window.postMessage({ type: 'RCF_EXPORT_RESPONSE', ids, names }, '*');
+    window.postMessage({ type: 'RCF_EXPORT_RESPONSE', ids }, '*');
   });
 
   function init() {
