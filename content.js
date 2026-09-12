@@ -23,10 +23,12 @@
     try { localStorage.removeItem('rcf_deleted_items'); } catch (_) {}
   }
 
-  // Purge keys from removed filters (old method/note toggles could not work on
-  // /catalog and a stale 'true' made every item fail)
+  // Purge keys from removed filters (old method/note toggles and the item-age
+  // filter could not work on /catalog; a stale value made every item fail)
   try {
-    const stale = ['rcf_custom_method_rap', 'rcf_custom_method_proof', 'rcf_custom_note'];
+    const stale = ['rcf_custom_method_rap', 'rcf_custom_method_proof', 'rcf_custom_note',
+      'rcf_custom_age_min', 'rcf_custom_age_max',
+      'rcf_custom_age_min_unit', 'rcf_custom_age_max_unit'];
     for (const k of stale) localStorage.removeItem(k);
   } catch (_) {}
 
@@ -63,17 +65,13 @@
 
   // --- Extended custom filters (itemtable data not covered by native controls) ---
   // item_details indices (catalog page layout): 7 sellers, 9 owners,
-  // 11 total copies, 12 premium copies, 3 date-created ts.
+  // 11 total copies, 12 premium copies.
   const EXT_NUMERIC_FILTERS = [
     { id: 'copies',  title: 'Total Copies' },
     { id: 'hoarded', title: 'Hoarded %' },
     { id: 'sellers', title: 'Sellers' },
     { id: 'owners',  title: 'Owners' },
-    { id: 'age',     title: 'Item Age', hasUnits: true },
   ];
-  const AGE_UNIT_ORDER = ['d', 'mo', 'y'];
-  const AGE_UNIT_DAYS = { d: 1, mo: 30.44, y: 365.25 };
-  const ageUnits = { min: 'd', max: 'd' }; // synced with localStorage at buildUI time
 
   function customNumericValue(item, id) {
     switch (id) {
@@ -86,11 +84,6 @@
       }
       case 'sellers': return item[7];
       case 'owners': return item[9];
-      case 'age': {
-        const ts = item[3];
-        if (typeof ts !== 'number') return null;
-        return (Date.now() / 1000 - ts) / 86400;
-      }
       default: return null;
     }
   }
@@ -102,18 +95,14 @@
     return true;
   }
 
-  // Reads all extended custom inputs from the DOM. Age bounds converted to days.
+  // Reads all extended custom inputs from the DOM.
   function readExtendedCustomState() {
     const st = { active: false, ranges: {} };
     for (const f of EXT_NUMERIC_FILTERS) {
       const minEl = document.getElementById('filter-' + f.id + '-min');
       const maxEl = document.getElementById('filter-' + f.id + '-max');
-      let min = (minEl && minEl.value !== '') ? parseFloat(minEl.value) : null;
-      let max = (maxEl && maxEl.value !== '') ? parseFloat(maxEl.value) : null;
-      if (f.hasUnits) {
-        if (min !== null) min = min * (AGE_UNIT_DAYS[ageUnits.min] || 1);
-        if (max !== null) max = max * (AGE_UNIT_DAYS[ageUnits.max] || 1);
-      }
+      const min = (minEl && minEl.value !== '') ? parseFloat(minEl.value) : null;
+      const max = (maxEl && maxEl.value !== '') ? parseFloat(maxEl.value) : null;
       st.ranges[f.id] = { min, max };
       if (min !== null || max !== null) st.active = true;
     }
@@ -130,7 +119,7 @@
     return true;
   }
 
-  // True if any custom input/button (premium or extended) currently holds a value.
+  // True if any custom input (premium or extended) currently holds a value.
   function customInputsActive() {
     const pmin = document.getElementById('filter-price-premium-min');
     const pmax = document.getElementById('filter-price-premium-max');
@@ -457,12 +446,6 @@ document.getElementById('clear-all-filters-btn').addEventListener('click', (e) =
     if (fmin) fmin.value = '';
     if (fmax) fmax.value = '';
   }
-  ageUnits.min = 'd';
-  ageUnits.max = 'd';
-  const aumin = document.getElementById('filter-age-min-unit');
-  const aumax = document.getElementById('filter-age-max-unit');
-  if (aumin) aumin.textContent = 'd';
-  if (aumax) aumax.textContent = 'd';
   const rcfCustomKeys = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
@@ -540,11 +523,11 @@ document.addEventListener('click', (e) => {
       <div class="d-flex flex-wrap" style="background-color: #30363c; padding-top: 8px;">
         <div class="filter-range-pair">
           <div>
-            <div class="stat-textbox-title-small">Min Price Premium %</div>
+            <div class="stat-textbox-title-small">Min Upmark %</div>
             <input class="filter-text-box form-control" id="filter-price-premium-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <div class="stat-textbox-title-small">Max Price Premium %</div>
+            <div class="stat-textbox-title-small">Max Upmark %</div>
             <input class="filter-text-box form-control" id="filter-price-premium-max" type="number" data-field="max">
           </div>
         </div>
@@ -586,16 +569,6 @@ document.addEventListener('click', (e) => {
           <div style="margin-left: 6px;">
             <div class="stat-textbox-title-small">Max Owners</div>
             <input class="filter-text-box form-control" id="filter-owners-max" type="number" data-field="max">
-          </div>
-        </div>
-        <div class="filter-range-pair">
-          <div>
-            <div class="stat-textbox-title-small">Min Item Age <button class="btn btn-sm btn-primary py-0 px-1" id="filter-age-min-unit" title="Click to change unit">d</button></div>
-            <input class="filter-text-box form-control" id="filter-age-min" type="number" data-field="min">
-          </div>
-          <div style="margin-left: 6px;">
-            <div class="stat-textbox-title-small">Max Item Age <button class="btn btn-sm btn-primary py-0 px-1" id="filter-age-max-unit" title="Click to change unit">d</button></div>
-            <input class="filter-text-box form-control" id="filter-age-max" type="number" data-field="max">
           </div>
         </div>
       </div>
@@ -653,12 +626,6 @@ document.addEventListener('click', (e) => {
             if (minEl) minEl.value = '';
             if (maxEl) maxEl.value = '';
           }
-          ageUnits.min = 'd';
-          ageUnits.max = 'd';
-          const umin = document.getElementById('filter-age-min-unit');
-          const umax = document.getElementById('filter-age-max-unit');
-          if (umin) umin.textContent = 'd';
-          if (umax) umax.textContent = 'd';
           const customKeys = [];
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
@@ -693,27 +660,6 @@ document.addEventListener('click', (e) => {
           };
           minEl.addEventListener('input', onNumInput('rcf_custom_' + f.id + '_min'));
           maxEl.addEventListener('input', onNumInput('rcf_custom_' + f.id + '_max'));
-        }
-
-        // Age unit toggle buttons: click cycles d -> mo -> y -> d, per input.
-        for (const which of ['min', 'max']) {
-          const ub = document.getElementById('filter-age-' + which + '-unit');
-          if (!ub) continue;
-          const savedUnit = localStorage.getItem('rcf_custom_age_' + which + '_unit');
-          if (savedUnit && AGE_UNIT_DAYS[savedUnit]) {
-            ageUnits[which] = savedUnit;
-            ub.textContent = savedUnit;
-          }
-          ub.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const next = AGE_UNIT_ORDER[(AGE_UNIT_ORDER.indexOf(ageUnits[which]) + 1) % AGE_UNIT_ORDER.length];
-            ageUnits[which] = next;
-            ub.textContent = next;
-            localStorage.setItem('rcf_custom_age_' + which + '_unit', next);
-            updateClearButtonVisibility();
-            triggerNativeFilterUpdate();
-          });
         }
 
         updateClearButtonVisibility();
@@ -897,7 +843,7 @@ document.addEventListener('click', (e) => {
           continue;
         }
 
-        // Extended custom filters (copies/hoarded/sellers/owners/age)
+        // Extended custom filters (copies/hoarded/sellers/owners)
         if (ext.active && !passesExtendedCustomFilters(real_item_details[key], ext)) {
           hiddenCount++;
           continue;
@@ -969,7 +915,7 @@ document.addEventListener('click', (e) => {
   }
 
   // Returns an array of numeric asset IDs that pass ALL currently active filters:
-  // native Rolimons filters (via displayable_item_array), our custom price premium
+  // native Rolimons filters (via displayable_item_array), our custom upmark
   // filter, and the deleted-items set. Called by the popup via postMessage bridge.
   function getExportIds() {
     if (!window.displayable_item_array || !Array.isArray(window.displayable_item_array)) {
@@ -991,7 +937,7 @@ document.addEventListener('click', (e) => {
       // Strip deleted items
       if (hasDeleted && window.__rcfDeletedItems.has(String(key))) continue;
 
-      // Apply our custom price premium filter if active
+      // Apply our custom upmark filter if active
       if (hasCustomFilter) {
         // Use item_details for raw numeric values (displayable_item_array has formatted strings)
         const item = window.item_details && window.item_details[key];
@@ -1010,7 +956,7 @@ document.addEventListener('click', (e) => {
         if (max !== null && pct > max) continue;
       }
 
-      // Apply extended custom filters (copies/hoarded/sellers/owners/age)
+      // Apply extended custom filters (copies/hoarded/sellers/owners)
       if (ext.active) {
         const item = window.item_details && window.item_details[key];
         if (!item || !passesExtendedCustomFilters(item, ext)) continue;
