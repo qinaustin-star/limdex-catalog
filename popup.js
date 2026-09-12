@@ -6,6 +6,7 @@ const outputEl      = document.getElementById('output');
 const countBadge    = document.getElementById('count-badge');
 const btnCopy       = document.getElementById('btn-copy');
 const btnDownload   = document.getElementById('btn-download');
+const btnAppExport  = document.getElementById('btn-app-export');
 const customInput   = document.getElementById('custom-divider');
 
 // --- divider state ---
@@ -55,6 +56,7 @@ function setResults(ids) {
     countBadge.style.display = 'none';
     btnCopy.disabled = true;
     btnDownload.disabled = true;
+    btnAppExport.disabled = true;
     return;
   }
 
@@ -64,6 +66,7 @@ function setResults(ids) {
   setStatus('ready', 'Ready — ' + ids.length + ' item' + (ids.length !== 1 ? 's' : '') + ' exported.');
   btnCopy.disabled = false;
   btnDownload.disabled = false;
+  btnAppExport.disabled = false;
 }
 
 // --- fetch from content script ---
@@ -108,6 +111,36 @@ async function doExport() {
   });
 }
 
+// --- App Export: native messaging -> Rolimons App config.json ---
+// Sends the raw ID list to the native host, which writes it into the
+// sibling Rolimons App's adurite.snipe_item_ids (replaces the list).
+btnAppExport.addEventListener('click', () => {
+  if (!rawIds.length) return;
+  const prev = btnAppExport.textContent;
+  btnAppExport.disabled = true;
+  setStatus('loading', 'Sending to Rolimons App…');
+  try {
+    chrome.runtime.sendNativeMessage('rolimons_sync',
+      { snipe_item_ids: rawIds.map(Number) }, (response) => {
+        btnAppExport.disabled = false;
+        if (chrome.runtime.lastError) {
+          setStatus('error',
+            'Native host not installed — run install_host.bat in the extension folder, then restart Chrome.');
+          return;
+        }
+        if (response && response.ok) {
+          setStatus('ready', 'Sent ' + response.count + ' item' +
+            (response.count !== 1 ? 's' : '') + ' to the Rolimons App snipe list.');
+        } else {
+          setStatus('error', 'App sync failed: ' + ((response && response.error) || 'unknown error'));
+        }
+      });
+  } catch (e) {
+    btnAppExport.disabled = false;
+    setStatus('error', 'App sync failed: ' + e);
+  }
+});
+
 // --- copy & download ---
 btnCopy.addEventListener('click', async () => {
   if (!outputEl.value) return;
@@ -132,6 +165,86 @@ btnDownload.addEventListener('click', () => {
   a.click();
   URL.revokeObjectURL(url);
 });
+
+// --- settings (gear): Drop Detection config in localStorage rcf_drop_cfg ---
+const DROP_DEFAULTS = {
+  max_value_threshold: 100000,
+  price_ranges: [
+    { low: 0,     high: 5000,  tol: 50 },
+    { low: 5001,  high: 20000, tol: 100 },
+    { low: 20001, high: 100000, tol: 200 },
+  ],
+  whitelist: [],
+  tiers: [],
+};
+
+function loadDropCfg() {
+  try {
+    const raw = localStorage.getItem('rcf_drop_cfg');
+    if (raw) {
+      const cfg = JSON.parse(raw);
+      if (cfg && typeof cfg === 'object') return Object.assign({}, DROP_DEFAULTS, cfg);
+    }
+  } catch (e) {}
+  return Object.assign({}, DROP_DEFAULTS);
+}
+
+function fillSettingsForm() {
+  const cfg = loadDropCfg();
+  document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
+  (cfg.price_ranges || []).slice(0, 3).forEach((r, i) => {
+    document.getElementById('set-r' + i + '-low').value = r.low;
+    document.getElementById('set-r' + i + '-high').value = r.high;
+    document.getElementById('set-r' + i + '-tol').value = r.tol;
+  });
+  document.getElementById('set-max-threshold').value = cfg.max_value_threshold;
+  document.getElementById('set-whitelist').value = (cfg.whitelist || []).join(', ');
+}
+
+function saveSettingsForm() {
+  const status = document.getElementById('settings-status');
+  const tiers = document.getElementById('set-tiers').value
+    .split(',').map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0);
+  for (let i = 1; i < tiers.length; i++) {
+    if (tiers[i] <= tiers[i - 1]) {
+      status.textContent = 'Tiers must be strictly ascending (e.g. 100, 500, 1000).';
+      status.style.color = '#ea868f';
+      return;
+    }
+  }
+  const price_ranges = [];
+  for (let i = 0; i < 3; i++) {
+    const low = Number(document.getElementById('set-r' + i + '-low').value);
+    const high = Number(document.getElementById('set-r' + i + '-high').value);
+    const tol = Number(document.getElementById('set-r' + i + '-tol').value);
+    if ([low, high, tol].every(Number.isFinite) && tol >= 0)
+      price_ranges.push({ low, high, tol });
+  }
+  const maxT = Number(document.getElementById('set-max-threshold').value);
+  const whitelist = document.getElementById('set-whitelist').value
+    .split(',').map(s => s.trim()).filter(Boolean);
+  localStorage.setItem('rcf_drop_cfg', JSON.stringify({
+    max_value_threshold: Number.isFinite(maxT) && maxT > 0 ? maxT : 100000,
+    price_ranges,
+    whitelist,
+    tiers,
+  }));
+  status.textContent = 'Saved.';
+  status.style.color = '#75b798';
+}
+
+document.getElementById('btn-settings').addEventListener('click', () => {
+  document.getElementById('main-view').style.display = 'none';
+  document.getElementById('settings-view').style.display = 'block';
+  fillSettingsForm();
+});
+
+document.getElementById('btn-close-settings').addEventListener('click', () => {
+  document.getElementById('settings-view').style.display = 'none';
+  document.getElementById('main-view').style.display = 'block';
+});
+
+document.getElementById('btn-save-settings').addEventListener('click', saveSettingsForm);
 
 // Auto-fetch on open
 doExport();

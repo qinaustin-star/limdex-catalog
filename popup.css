@@ -153,6 +153,7 @@ button:disabled { opacity: 0.45; cursor: default; filter: none; }
 
 #btn-copy     { background: #198754; color: #fff; }
 #btn-download { background: #6c757d; color: #fff; }
+#btn-app-export { background: #0d6efd; color: #fff; }
 
 .count-badge {
   background: #30363c;
@@ -162,3 +163,39 @@ button:disabled { opacity: 0.45; cursor: default; filter: none; }
   color: #adadad;
   margin-left: auto;
 }
+
+/* --- settings view --- */
+#settings-view input[type="text"],
+#settings-view input[type="number"] {
+  width: 100%;
+  background: #23272b;
+  border: 1px solid #30363c;
+  border-radius: 4px;
+  color: #e0e0e0;
+  font-size: 12px;
+  padding: 5px 8px;
+  outline: none;
+}
+
+#settings-view input:focus { border-color: #0d6efd; }
+
+.range-row {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+.range-row input { flex: 1; }
+
+.hint {
+  display: block;
+  font-size: 10px;
+  color: #8b949e;
+  margin-top: 3px;
+}
+
+#settings-view .divider-label { margin-top: 10px; }
+#settings-view .divider-label:first-child { margin-top: 0; }
+
+#btn-save-settings { background: #198754; color: #fff; }
+#btn-close-settings { background: #6c757d; color: #fff; }

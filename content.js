@@ -95,9 +95,67 @@
     return true;
   }
 
+  // --- Drop Detection (ported from the Unified App's finders/drop_detection.py) ---
+  // Config lives in localStorage rcf_drop_cfg (tiers/ranges/whitelist, edited in
+  // the popup's gear settings); the on-page toggle state is rcf_drop_enabled.
+  const DROP_CFG_KEY = 'rcf_drop_cfg';
+  const DROP_DEFAULTS = {
+    max_value_threshold: 100000,
+    price_ranges: [
+      { low: 0,     high: 5000,  tol: 50 },
+      { low: 5001,  high: 20000, tol: 100 },
+      { low: 20001, high: 100000, tol: 200 },
+    ],
+    whitelist: [],
+    tiers: [],
+  };
+  function loadDropCfg() {
+    try {
+      const raw = localStorage.getItem(DROP_CFG_KEY);
+      if (raw) {
+        const cfg = JSON.parse(raw);
+        if (cfg && typeof cfg === 'object') return Object.assign({}, DROP_DEFAULTS, cfg);
+      }
+    } catch (e) {}
+    return Object.assign({}, DROP_DEFAULTS);
+  }
+  function saveDropCfg(cfg) {
+    localStorage.setItem(DROP_CFG_KEY, JSON.stringify(cfg));
+  }
+  function dropDetectionEnabled() {
+    const btn = document.getElementById('drop-detection-toggle');
+    return !!(btn && btn.classList.contains('btn-secondary'));
+  }
+  function isDropCandidate(item, cfg) {
+    // Value basis: official value, falling back to default value (never null)
+    const value = (typeof item[16] === 'number' && item[16] > 0) ? item[16] : item[22];
+    if (typeof value !== 'number' || value <= 0) return false; // unvalued
+    if (value > cfg.max_value_threshold) return false;
+    if (cfg.whitelist && cfg.whitelist.includes(String(item[25]))) return false;
+    // Previous value tier: largest tier strictly below the item's value
+    let prevTier = null;
+    for (const t of cfg.tiers) {
+      if (typeof t === 'number' && t < value) prevTier = t;
+    }
+    if (prevTier === null) return false;
+    let tol = null;
+    for (const r of cfg.price_ranges) {
+      if (value >= r.low && value <= r.high) tol = r.tol;
+    }
+    if (tol === null) return false;
+    const rap = item[8], bp = item[5];
+    if (typeof rap !== 'number' || typeof bp !== 'number') return false;
+    // Projected items: RAP is unreliable, best-price-only check
+    if (item[19] === 1) return bp < prevTier;
+    if (rap < prevTier && bp < prevTier) return true;        // both dropped
+    if (rap >= prevTier && bp < prevTier - tol) return true; // best-price drop
+    if (bp >= prevTier && rap < prevTier - tol) return true; // rap drop
+    return false;
+  }
+
   // Reads all extended custom inputs from the DOM.
   function readExtendedCustomState() {
-    const st = { active: false, ranges: {} };
+    const st = { active: false, ranges: {}, drop: false };
     for (const f of EXT_NUMERIC_FILTERS) {
       const minEl = document.getElementById('filter-' + f.id + '-min');
       const maxEl = document.getElementById('filter-' + f.id + '-max');
@@ -105,6 +163,10 @@
       const max = (maxEl && maxEl.value !== '') ? parseFloat(maxEl.value) : null;
       st.ranges[f.id] = { min, max };
       if (min !== null || max !== null) st.active = true;
+    }
+    if (dropDetectionEnabled()) {
+      st.drop = true;
+      st.active = true;
     }
     return st;
   }
@@ -115,6 +177,10 @@
       if (r && (r.min !== null || r.max !== null)) {
         if (!numInRange(customNumericValue(item, f.id), r.min, r.max)) return false;
       }
+    }
+    if (st.drop) {
+      const cfg = loadDropCfg();
+      if (!cfg.tiers.length || !isDropCandidate(item, cfg)) return false;
     }
     return true;
   }
@@ -181,6 +247,34 @@ configsWrapper.innerHTML = `
 // Insert AFTER the "Custom Filters" button
 btnWrapper.insertAdjacentElement('afterend', configsWrapper);
 
+// --- Drop Detection toggle ---
+// Active look follows the extension's own toggle convention (btn-secondary).
+const dropWrapper = document.createElement('div');
+dropWrapper.className = 'mr-3 w-100';
+dropWrapper.id = 'custom-drop-wrapper';
+dropWrapper.innerHTML =
+  '<button class="btn btn-primary rounded-0 w-100 px-1" id="drop-detection-toggle">Drop Detection</button>';
+configsWrapper.insertAdjacentElement('afterend', dropWrapper);
+
+const dropToggleBtn = document.getElementById('drop-detection-toggle');
+dropToggleBtn.addEventListener('click', () => {
+  const enabling = !dropToggleBtn.classList.contains('btn-secondary');
+  if (enabling && !loadDropCfg().tiers.length) {
+    alert('Set your value tiers in the extension popup settings (gear) first.');
+    return;
+  }
+  dropToggleBtn.classList.toggle('btn-primary', !enabling);
+  dropToggleBtn.classList.toggle('btn-secondary', enabling);
+  localStorage.setItem('rcf_drop_enabled', enabling ? 'true' : 'false');
+  window.repagination_required = true;
+  if (typeof window.filter_control_handler === 'function') window.filter_control_handler();
+});
+// Restore enabled state from before the reload
+if (localStorage.getItem('rcf_drop_enabled') === 'true') {
+  dropToggleBtn.classList.remove('btn-primary');
+  dropToggleBtn.classList.add('btn-secondary');
+}
+
 // --- delete mode button ---
 // Styled exactly like the site's own trade-ad "Remove" button (send_trade_button).
 // It's a real "btn btn-danger", so for the selected/active look we use
@@ -245,7 +339,7 @@ function snapshotCurrentFilters() {
   const snapshot = {};
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key.startsWith('rcf_custom_') || key === 'rcf_deleted_items')) {
+    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key.startsWith('rcf_custom_') || key === 'rcf_deleted_items' || key === 'rcf_drop_enabled')) {
       snapshot[key] = localStorage.getItem(key);
     }
   }
@@ -256,7 +350,7 @@ function clearCurrentFilters() {
   const keysToRemove = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key.startsWith('rcf_custom_') || key === 'rcf_deleted_items')) {
+    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key.startsWith('rcf_custom_') || key === 'rcf_deleted_items' || key === 'rcf_drop_enabled')) {
       keysToRemove.push(key);
     }
   }
@@ -452,6 +546,13 @@ document.getElementById('clear-all-filters-btn').addEventListener('click', (e) =
     if (k && k.startsWith('rcf_custom_')) rcfCustomKeys.push(k);
   }
   for (const k of rcfCustomKeys) localStorage.removeItem(k);
+  // Deactivate Drop Detection too
+  const dropBtn = document.getElementById('drop-detection-toggle');
+  if (dropBtn) {
+    dropBtn.classList.remove('btn-secondary');
+    dropBtn.classList.add('btn-primary');
+  }
+  localStorage.setItem('rcf_drop_enabled', 'false');
   document.getElementById('filter-button-custom-clear-all').style.display = 'none';
 
   // Re-run filter with everything cleared
