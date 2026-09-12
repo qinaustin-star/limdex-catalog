@@ -179,8 +179,11 @@
       }
     }
     if (st.drop) {
+      // Drop Detection hides items that WOULD be removed by drop detection
+      // (price/RAP collapsed below the previous value tier) and shows
+      // everything else. No tiers configured = nothing is a candidate.
       const cfg = loadDropCfg();
-      if (!cfg.tiers.length || !isDropCandidate(item, cfg)) return false;
+      if (cfg.tiers.length && isDropCandidate(item, cfg)) return false;
     }
     return true;
   }
@@ -253,7 +256,7 @@ const dropWrapper = document.createElement('div');
 dropWrapper.className = 'mr-3 w-100';
 dropWrapper.id = 'custom-drop-wrapper';
 dropWrapper.innerHTML =
-  '<button class="btn btn-primary rounded-0 w-100 px-1" id="drop-detection-toggle">Drop Detection</button>';
+  '<button class="btn btn-primary rounded-0 w-100 px-1" id="drop-detection-toggle" title="Hides items that drop detection would remove (price/RAP below the previous value tier)">Drop Detection</button>';
 configsWrapper.insertAdjacentElement('afterend', dropWrapper);
 
 const dropToggleBtn = document.getElementById('drop-detection-toggle');
