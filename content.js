@@ -23,6 +23,13 @@
     try { localStorage.removeItem('rcf_deleted_items'); } catch (_) {}
   }
 
+  // Purge keys from removed filters (old method/note toggles could not work on
+  // /catalog and a stale 'true' made every item fail)
+  try {
+    const stale = ['rcf_custom_method_rap', 'rcf_custom_method_proof', 'rcf_custom_note'];
+    for (const k of stale) localStorage.removeItem(k);
+  } catch (_) {}
+
   const DEBUG_PREFIX = '[Rolimons Custom Filters]';
 
   function debounce(fn, delay) {
@@ -55,8 +62,8 @@
   }
 
   // --- Extended custom filters (itemtable data not covered by native controls) ---
-  // item_details indices: 7 sellers, 9 owners, 11 total copies, 12 premium copies,
-  // 3 date-created ts, 23 valuation method (1 = RAP-based), 27 changer note.
+  // item_details indices (catalog page layout): 7 sellers, 9 owners,
+  // 11 total copies, 12 premium copies, 3 date-created ts.
   const EXT_NUMERIC_FILTERS = [
     { id: 'copies',  title: 'Total Copies' },
     { id: 'hoarded', title: 'Hoarded %' },
@@ -97,7 +104,7 @@
 
   // Reads all extended custom inputs from the DOM. Age bounds converted to days.
   function readExtendedCustomState() {
-    const st = { active: false, ranges: {}, methodRap: false, methodProof: false, noteOnly: false };
+    const st = { active: false, ranges: {} };
     for (const f of EXT_NUMERIC_FILTERS) {
       const minEl = document.getElementById('filter-' + f.id + '-min');
       const maxEl = document.getElementById('filter-' + f.id + '-max');
@@ -110,13 +117,6 @@
       st.ranges[f.id] = { min, max };
       if (min !== null || max !== null) st.active = true;
     }
-    const rapBtn = document.getElementById('filter-method-rap');
-    const proofBtn = document.getElementById('filter-method-proof');
-    const noteBtn = document.getElementById('filter-note-present');
-    st.methodRap = !!(rapBtn && rapBtn.classList.contains('btn-secondary'));
-    st.methodProof = !!(proofBtn && proofBtn.classList.contains('btn-secondary'));
-    st.noteOnly = !!(noteBtn && noteBtn.classList.contains('btn-secondary'));
-    if (st.methodRap || st.methodProof || st.noteOnly) st.active = true;
     return st;
   }
 
@@ -126,15 +126,6 @@
       if (r && (r.min !== null || r.max !== null)) {
         if (!numInRange(customNumericValue(item, f.id), r.min, r.max)) return false;
       }
-    }
-    if (st.methodRap || st.methodProof) {
-      const isRap = item[23] === 1; // site maps 1 = RAP-Based, everything else = Proof-Based
-      if (st.methodRap && !st.methodProof && !isRap) return false;
-      if (st.methodProof && !st.methodRap && isRap) return false;
-    }
-    if (st.noteOnly) {
-      const note = item[27];
-      if (typeof note !== 'string' || note.length === 0) return false;
     }
     return true;
   }
@@ -148,10 +139,6 @@
       const minEl = document.getElementById('filter-' + f.id + '-min');
       const maxEl = document.getElementById('filter-' + f.id + '-max');
       if ((minEl && minEl.value) || (maxEl && maxEl.value)) return true;
-    }
-    for (const id of ['filter-method-rap', 'filter-method-proof', 'filter-note-present']) {
-      const b = document.getElementById(id);
-      if (b && b.classList.contains('btn-secondary')) return true;
     }
     return false;
   }
@@ -476,14 +463,6 @@ document.getElementById('clear-all-filters-btn').addEventListener('click', (e) =
   const aumax = document.getElementById('filter-age-max-unit');
   if (aumin) aumin.textContent = 'd';
   if (aumax) aumax.textContent = 'd';
-  for (const id of ['filter-method-rap', 'filter-method-proof', 'filter-note-present']) {
-    const b = document.getElementById(id);
-    if (b) {
-      b.classList.remove('btn-secondary');
-      b.classList.add('btn-primary');
-      b.setAttribute('aria-pressed', 'false');
-    }
-  }
   const rcfCustomKeys = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
@@ -619,21 +598,6 @@ document.addEventListener('click', (e) => {
             <input class="filter-text-box form-control" id="filter-age-max" type="number" data-field="max">
           </div>
         </div>
-        <div class="filter-range-pair">
-          <div>
-            <div class="stat-textbox-title-small">Valuation Method</div>
-            <div class="d-flex">
-              <button class="btn btn-sm btn-primary mr-1" id="filter-method-rap" aria-pressed="false">RAP-Based</button>
-              <button class="btn btn-sm btn-primary" id="filter-method-proof" aria-pressed="false">Proof-Based</button>
-            </div>
-          </div>
-          <div style="margin-left: 6px;">
-            <div class="stat-textbox-title-small">Changer Note</div>
-            <div class="d-flex">
-              <button class="btn btn-sm btn-primary" id="filter-note-present" aria-pressed="false">Has Note</button>
-            </div>
-          </div>
-        </div>
       </div>
     `;
 
@@ -695,14 +659,6 @@ document.addEventListener('click', (e) => {
           const umax = document.getElementById('filter-age-max-unit');
           if (umin) umin.textContent = 'd';
           if (umax) umax.textContent = 'd';
-          for (const id of ['filter-method-rap', 'filter-method-proof', 'filter-note-present']) {
-            const b = document.getElementById(id);
-            if (b) {
-              b.classList.remove('btn-secondary');
-              b.classList.add('btn-primary');
-              b.setAttribute('aria-pressed', 'false');
-            }
-          }
           const customKeys = [];
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
@@ -720,12 +676,6 @@ document.addEventListener('click', (e) => {
         }
 
         // --- Extended custom filters wiring (same pattern as premium above) ---
-        function setToggleState(btn, on) {
-          btn.classList.remove(on ? 'btn-primary' : 'btn-secondary');
-          btn.classList.add(on ? 'btn-secondary' : 'btn-primary');
-          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-        }
-
         let anyExtendedRestored = false;
         for (const f of EXT_NUMERIC_FILTERS) {
           const minEl = document.getElementById('filter-' + f.id + '-min');
@@ -761,25 +711,6 @@ document.addEventListener('click', (e) => {
             ageUnits[which] = next;
             ub.textContent = next;
             localStorage.setItem('rcf_custom_age_' + which + '_unit', next);
-            updateClearButtonVisibility();
-            triggerNativeFilterUpdate();
-          });
-        }
-
-        // Flag toggle buttons: RAP-Based / Proof-Based / Has Note.
-        for (const [btnId, storeKey] of [['filter-method-rap', 'rcf_custom_method_rap'], ['filter-method-proof', 'rcf_custom_method_proof'], ['filter-note-present', 'rcf_custom_note']]) {
-          const btn = document.getElementById(btnId);
-          if (!btn) continue;
-          if (localStorage.getItem(storeKey) === 'true') {
-            setToggleState(btn, true);
-            anyExtendedRestored = true;
-          }
-          btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const on = !btn.classList.contains('btn-secondary');
-            setToggleState(btn, on);
-            localStorage.setItem(storeKey, on ? 'true' : 'false');
             updateClearButtonVisibility();
             triggerNativeFilterUpdate();
           });
@@ -944,7 +875,7 @@ document.addEventListener('click', (e) => {
         return original_filter_control_handler.apply(this, arguments);
       }
 
-      console.log(DEBUG_PREFIX, `Intercepted filter request. Injecting Premium thresholds (Min: ${min}, Max: ${max}). Deleted: ${window.__rcfDeletedItems ? window.__rcfDeletedItems.size : 0}.`);
+      console.log(DEBUG_PREFIX, `Intercepted filter request. Premium (Min: ${min}, Max: ${max}), Custom filters active: ${ext.active}. Deleted: ${window.__rcfDeletedItems ? window.__rcfDeletedItems.size : 0}.`);
       if (hasDeleted) {
         console.log(DEBUG_PREFIX, 'Deleted Set contents:', [...window.__rcfDeletedItems]);
         const sampleKeys = Object.keys(window.item_details).slice(0, 3);
@@ -966,7 +897,7 @@ document.addEventListener('click', (e) => {
           continue;
         }
 
-        // Extended custom filters (copies/hoarded/sellers/owners/age/method/note)
+        // Extended custom filters (copies/hoarded/sellers/owners/age)
         if (ext.active && !passesExtendedCustomFilters(real_item_details[key], ext)) {
           hiddenCount++;
           continue;
@@ -1079,7 +1010,7 @@ document.addEventListener('click', (e) => {
         if (max !== null && pct > max) continue;
       }
 
-      // Apply extended custom filters (copies/hoarded/sellers/owners/age/method/note)
+      // Apply extended custom filters (copies/hoarded/sellers/owners/age)
       if (ext.active) {
         const item = window.item_details && window.item_details[key];
         if (!item || !passesExtendedCustomFilters(item, ext)) continue;
