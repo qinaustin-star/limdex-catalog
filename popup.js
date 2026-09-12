@@ -166,7 +166,9 @@ btnDownload.addEventListener('click', () => {
   URL.revokeObjectURL(url);
 });
 
-// --- settings (gear): Drop Detection config in localStorage rcf_drop_cfg ---
+// --- settings (gear): Drop Detection config in chrome.storage.local ---
+// (NOT the popup's localStorage — the catalog page can't read that origin.
+// bridge.js syncs rcfDropCfg into the page's localStorage as rcf_drop_cfg.)
 const DROP_DEFAULTS = {
   max_value_threshold: 100000,
   price_ranges: [
@@ -178,27 +180,26 @@ const DROP_DEFAULTS = {
   tiers: [],
 };
 
-function loadDropCfg() {
-  try {
-    const raw = localStorage.getItem('rcf_drop_cfg');
-    if (raw) {
-      const cfg = JSON.parse(raw);
-      if (cfg && typeof cfg === 'object') return Object.assign({}, DROP_DEFAULTS, cfg);
-    }
-  } catch (e) {}
-  return Object.assign({}, DROP_DEFAULTS);
+function loadDropCfg(cb) {
+  chrome.storage.local.get('rcfDropCfg', (res) => {
+    if (chrome.runtime.lastError) { cb(Object.assign({}, DROP_DEFAULTS)); return; }
+    const cfg = res && res.rcfDropCfg;
+    cb(cfg && typeof cfg === 'object' ? Object.assign({}, DROP_DEFAULTS, cfg)
+                                      : Object.assign({}, DROP_DEFAULTS));
+  });
 }
 
 function fillSettingsForm() {
-  const cfg = loadDropCfg();
-  document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
-  (cfg.price_ranges || []).slice(0, 3).forEach((r, i) => {
-    document.getElementById('set-r' + i + '-low').value = r.low;
-    document.getElementById('set-r' + i + '-high').value = r.high;
-    document.getElementById('set-r' + i + '-tol').value = r.tol;
+  loadDropCfg((cfg) => {
+    document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
+    (cfg.price_ranges || []).slice(0, 3).forEach((r, i) => {
+      document.getElementById('set-r' + i + '-low').value = r.low;
+      document.getElementById('set-r' + i + '-high').value = r.high;
+      document.getElementById('set-r' + i + '-tol').value = r.tol;
+    });
+    document.getElementById('set-max-threshold').value = cfg.max_value_threshold;
+    document.getElementById('set-whitelist').value = (cfg.whitelist || []).join(', ');
   });
-  document.getElementById('set-max-threshold').value = cfg.max_value_threshold;
-  document.getElementById('set-whitelist').value = (cfg.whitelist || []).join(', ');
 }
 
 function saveSettingsForm() {
@@ -223,12 +224,12 @@ function saveSettingsForm() {
   const maxT = Number(document.getElementById('set-max-threshold').value);
   const whitelist = document.getElementById('set-whitelist').value
     .split(',').map(s => s.trim()).filter(Boolean);
-  localStorage.setItem('rcf_drop_cfg', JSON.stringify({
+  chrome.storage.local.set({ rcfDropCfg: {
     max_value_threshold: Number.isFinite(maxT) && maxT > 0 ? maxT : 100000,
     price_ranges,
     whitelist,
     tiers,
-  }));
+  }});
   status.textContent = 'Saved.';
   status.style.color = '#75b798';
 }
@@ -245,6 +246,23 @@ document.getElementById('btn-close-settings').addEventListener('click', () => {
 });
 
 document.getElementById('btn-save-settings').addEventListener('click', saveSettingsForm);
+
+// One-time migration: anything saved before v1.2.1 lived in the popup's own
+// localStorage (invisible to the page) — move it into chrome.storage.
+(function migrateOldDropCfg() {
+  chrome.storage.local.get('rcfDropCfg', (res) => {
+    if (chrome.runtime.lastError) return;
+    if (res && res.rcfDropCfg !== undefined) return; // already migrated/saved
+    try {
+      const raw = localStorage.getItem('rcf_drop_cfg');
+      if (raw) {
+        const cfg = JSON.parse(raw);
+        if (cfg && typeof cfg === 'object')
+          chrome.storage.local.set({ rcfDropCfg: Object.assign({}, DROP_DEFAULTS, cfg) });
+      }
+    } catch (e) {}
+  });
+})();
 
 // Auto-fetch on open
 doExport();

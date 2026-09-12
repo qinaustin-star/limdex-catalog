@@ -30,3 +30,28 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   return true; // keep the message channel open for the async sendResponse
 });
+
+// Sync the gear settings (saved in chrome.storage.local by the popup) into
+// the page's localStorage so the MAIN-world content.js can read
+// rcf_drop_cfg — the popup's own localStorage is a different origin and
+// invisible to the page.
+function syncDropCfg() {
+  chrome.storage.local.get('rcfDropCfg', (res) => {
+    if (chrome.runtime.lastError) return;
+    if (res && res.rcfDropCfg !== undefined) {
+      try {
+        localStorage.setItem('rcf_drop_cfg', JSON.stringify(res.rcfDropCfg));
+      } catch (e) {}
+    }
+  });
+}
+
+if (chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.rcfDropCfg) {
+      try { localStorage.setItem('rcf_drop_cfg', JSON.stringify(changes.rcfDropCfg.newValue)); }
+      catch (e) {}
+    }
+  });
+}
+syncDropCfg();
