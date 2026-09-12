@@ -818,7 +818,15 @@ document.addEventListener('click', (e) => {
 
       // If no custom filters at all, run natively
       if (min === null && max === null && !ext.active && !hasDeleted) {
-        return original_filter_control_handler.apply(this, arguments);
+        const result = original_filter_control_handler.apply(this, arguments);
+        // Keep the Deals-page copy in sync even on the native path, so a
+        // Clear-All doesn't leave rcf_allowed_items restricted to a stale set.
+        try {
+          localStorage.setItem('rcf_allowed_items', JSON.stringify(getExportIds()));
+        } catch (e) {
+          console.error(DEBUG_PREFIX, 'Failed to save allowed items for Deals page', e);
+        }
+        return result;
       }
 
       console.log(DEBUG_PREFIX, `Intercepted filter request. Premium (Min: ${min}, Max: ${max}), Custom filters active: ${ext.active}. Deleted: ${window.__rcfDeletedItems ? window.__rcfDeletedItems.size : 0}.`);
