@@ -12,6 +12,7 @@ const customInput   = document.getElementById('custom-divider');
 // --- divider state ---
 let currentPreset = 'newline'; // active preset key
 let rawIds = [];               // last fetched ID array, re-joined on divider change
+let lastFilters = null;        // filter snapshot accompanying the last export
 
 function getDivider() {
   if (currentPreset === 'newline') return '\n';
@@ -47,8 +48,9 @@ function setStatus(type, text) {
   statusText.textContent = text;
 }
 
-function setResults(ids) {
+function setResults(ids, filters) {
   rawIds = ids;
+  lastFilters = filters || null;
 
   if (!ids || ids.length === 0) {
     setStatus('error', 'No items matched the current filters.');
@@ -107,13 +109,14 @@ async function doExport() {
       return;
     }
 
-    setResults(response.ids);
+    setResults(response.ids, response.filters);
   });
 }
 
 // --- App Export: native messaging -> Rolimons App config.json ---
-// Sends the raw ID list to the native host, which writes it into the
-// sibling Rolimons App's adurite.snipe_item_ids (replaces the list).
+// Sends the raw ID list plus the current filter snapshot to the native host,
+// which stages both into the sibling Rolimons App's adurite.pending_app_export
+// (the App's Deals tab then Load/Unload/Load-filters from there).
 btnAppExport.addEventListener('click', () => {
   if (!rawIds.length) return;
   const prev = btnAppExport.textContent;
@@ -121,7 +124,7 @@ btnAppExport.addEventListener('click', () => {
   setStatus('loading', 'Sending to Rolimons App…');
   try {
     chrome.runtime.sendNativeMessage('rolimons_sync',
-      { snipe_item_ids: rawIds.map(Number) }, (response) => {
+      { snipe_item_ids: rawIds.map(Number), filters: lastFilters }, (response) => {
         btnAppExport.disabled = false;
         if (chrome.runtime.lastError) {
           setStatus('error',

@@ -34,6 +34,20 @@
 
   const DEBUG_PREFIX = '[Rolimons Custom Filters]';
 
+  // Snapshot helper on window (script-load scope) so every caller can reach
+  // it regardless of the file's mixed scoping; snapshotCurrentFilters below
+  // serves the config-save path, this one the export path.
+  window.rcfSnapshotFilters = function () {
+    const snapshot = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key.startsWith('rcf_custom_') || key === 'rcf_deleted_items' || key === 'rcf_drop_enabled' || key === 'rcf_drop_cfg')) {
+        snapshot[key] = localStorage.getItem(key);
+      }
+    }
+    return snapshot;
+  };
+
   function debounce(fn, delay) {
     let timer = null;
     return function (...args) {
@@ -342,7 +356,7 @@ function snapshotCurrentFilters() {
   const snapshot = {};
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key.startsWith('rcf_custom_') || key === 'rcf_deleted_items' || key === 'rcf_drop_enabled')) {
+    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key.startsWith('rcf_custom_') || key === 'rcf_deleted_items' || key === 'rcf_drop_enabled' || key === 'rcf_drop_cfg')) {
       snapshot[key] = localStorage.getItem(key);
     }
   }
@@ -1086,7 +1100,7 @@ document.addEventListener('click', (e) => {
   window.addEventListener('message', (e) => {
     if (e.source !== window || !e.data || e.data.type !== 'RCF_EXPORT_REQUEST') return;
     const ids = getExportIds();
-    window.postMessage({ type: 'RCF_EXPORT_RESPONSE', ids }, '*');
+    window.postMessage({ type: 'RCF_EXPORT_RESPONSE', ids, filters: window.rcfSnapshotFilters() }, '*');
   });
 
   function init() {

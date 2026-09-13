@@ -3,12 +3,12 @@ r"""Chrome Native Messaging host: Rolimons Extension -> Rolimons App sync.
 
 Chrome launches this script (via run_host.bat) and writes length-prefixed
 JSON messages on stdin: 4-byte little-endian u32 length + UTF-8 JSON body.
-Each message carries {snipe_item_ids: [..]}; we stage them into the sibling
-Rolimons App's adurite.pending_app_export (the App's Deals-tab "App Export"
-button then copies the staged set into snipe_item_ids). The Deals service
-picks snipe changes up on its next cycle (it re-reads config.json every
-poll). Works while the App is closed too - the next launch just reads the
-updated file.
+Each message carries {snipe_item_ids: [..], filters: {...}|absent}; we stage
+them into the sibling Rolimons App's adurite.pending_app_export (the App's
+Deals-tab "App Export" pane then Load/Unload/Load-filters from there). The
+Deals service picks snipe changes up on its next cycle (it re-reads
+config.json every poll). Works while the App is closed too - the next
+launch just reads the updated file.
 
 The frozen exe reads dist\data\config.json while source runs read the tree
 config - when both exist we merge into BOTH so either launch mode stays fresh.
@@ -66,6 +66,21 @@ def clean_ids(value):
     return out
 
 
+def clean_filters(value):
+    """Filters snapshot: {key: string}, cap ~100 keys / 64KB total."""
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for k, v in value.items():
+        if isinstance(k, str) and isinstance(v, (str, int, float)):
+            out[k] = str(v)
+    if len(out) > 100:
+        return None
+    if len(json.dumps(out)) > 65536:
+        return None
+    return out
+
+
 def handle_message(raw):
     """Merge one raw stdin frame into every existing config location."""
     try:
@@ -78,6 +93,7 @@ def handle_message(raw):
     ids = clean_ids(msg.get("snipe_item_ids"))
     if not isinstance(msg.get("snipe_item_ids"), list):
         return {"ok": False, "error": "snipe_item_ids must be a list"}
+    filters = clean_filters(msg.get("filters"))
 
     errors = []
     written = 0
@@ -96,8 +112,10 @@ def handle_message(raw):
             # STAGING only: the App's Deals-tab "App Export" button is what
             # actually copies this into snipe_item_ids. Never touch the live
             # snipe list here.
-            ad["pending_app_export"] = {"ids": ids,
-                                        "saved_at": int(time.time())}
+            staged = {"ids": ids, "saved_at": int(time.time())}
+            if filters is not None:
+                staged["filters"] = filters
+            ad["pending_app_export"] = staged
             tmp = "%s.host-%d.tmp" % (path, os.getpid())
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(cfg, fh, indent=2)
