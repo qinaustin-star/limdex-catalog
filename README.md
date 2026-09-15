@@ -1,5 +1,7 @@
 # Rolimons Catalog Custom Filters
 
+![check](https://github.com/[prior-owner]/rolimons-extension/actions/workflows/check.yml/badge.svg)
+
 Chrome (Manifest V3) extension for [rolimons.com](https://www.rolimons.com)
 that adds real filtering to the catalog, remembers filter setups, flags price
 drops, and exports the filtered item IDs straight into the Rolimons desktop app.
@@ -14,6 +16,20 @@ drops, and exports the filtered item IDs straight into the Rolimons desktop app.
   previous value tier; editable tiers wholesale from a pasted `Values.txt`
 - **Export** the filtered item IDs — copy, download, or **App Export** directly into the
   Rolimons App's snipe list through a native messaging host
+
+## Screenshots
+
+| Export popup | Catalog filters |
+|---|---|
+| ![Popup](docs/popup.png) | ![Catalog filters](docs/catalog-filters.png) |
+
+Saved setups (delete lives in the same dropdown) and Drop Detection:
+
+![Saved setups](docs/saved-setups.png)
+
+![Drop detection](docs/drop-detection.png)
+
+![demo](docs/demo.gif)
 
 ## Install (unpacked)
 
