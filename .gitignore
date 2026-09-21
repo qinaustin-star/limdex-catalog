@@ -1,3 +1,8 @@
 
 host_log.txt
 rolimons_sync.json
+*_files/
+* - Rolimon's.html
+filter_grid.html
+scratch_scripts.py
+.codegraph/
