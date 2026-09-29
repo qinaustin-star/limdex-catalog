@@ -8,6 +8,11 @@ const btnCopy       = document.getElementById('btn-copy');
 const btnDownload   = document.getElementById('btn-download');
 const btnAppExport  = document.getElementById('btn-app-export');
 const customInput   = document.getElementById('custom-divider');
+const btnSettings   = document.getElementById('btn-settings');
+const settingsView  = document.getElementById('settings-view');
+const mainView      = document.getElementById('main-view');
+
+let settingsDirty = false;
 
 // --- divider state ---
 let currentPreset = 'newline'; // active preset key
@@ -235,18 +240,36 @@ function saveSettingsForm() {
   }});
   status.textContent = 'Saved.';
   status.style.color = '#75b798';
+  settingsDirty = false;
 }
 
 document.getElementById('btn-settings').addEventListener('click', () => {
-  document.getElementById('main-view').style.display = 'none';
-  document.getElementById('settings-view').style.display = 'block';
-  fillSettingsForm();
+  if (settingsView.style.display !== 'none') { leaveSettings(); return; }
+  openSettings();
 });
 
-document.getElementById('btn-close-settings').addEventListener('click', () => {
-  document.getElementById('settings-view').style.display = 'none';
-  document.getElementById('main-view').style.display = 'block';
+function openSettings() {
+  mainView.style.display = 'none';
+  settingsView.style.display = 'block';
+  btnSettings.setAttribute('aria-expanded', 'true');
+  settingsDirty = false;
+  fillSettingsForm();
+}
+
+// Leaving the form must never silently discard typed values.
+settingsView.addEventListener('input', () => {
+  settingsDirty = true;
 });
+
+function leaveSettings() {
+  if (settingsDirty && !confirm('Discard unsaved settings changes?')) return;
+  settingsDirty = false;
+  settingsView.style.display = 'none';
+  mainView.style.display = 'block';
+  btnSettings.setAttribute('aria-expanded', 'false');
+}
+
+document.getElementById('btn-close-settings').addEventListener('click', leaveSettings);
 
 document.getElementById('btn-save-settings').addEventListener('click', saveSettingsForm);
 
