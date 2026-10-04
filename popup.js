@@ -8,6 +8,11 @@ const btnCopy       = document.getElementById('btn-copy');
 const btnDownload   = document.getElementById('btn-download');
 const btnAppExport  = document.getElementById('btn-app-export');
 const customInput   = document.getElementById('custom-divider');
+const btnSettings   = document.getElementById('btn-settings');
+const settingsView  = document.getElementById('settings-view');
+const mainView      = document.getElementById('main-view');
+
+let settingsDirty = false;
 
 // --- divider state ---
 let currentPreset = 'newline'; // active preset key
@@ -192,7 +197,46 @@ function loadDropCfg(cb) {
   });
 }
 
+const dropEnabledEl   = document.getElementById('set-drop-enabled');
+const dropEnabledHint = document.getElementById('drop-enabled-hint');
+const settingsStatus  = document.getElementById('settings-status');
+
+// Is a catalog tab actually open right now? Decides whether the toggle's
+// effect text says "active" or "applies next time you open it".
+function refreshDropHint() {
+  chrome.tabs.query({ url: '*://www.rolimons.com/catalog*' }, (tabs) => {
+    const open = tabs && tabs.length > 0;
+    dropEnabledHint.textContent = dropEnabledEl.checked
+      ? (open ? 'On — active on the catalog page.' : 'On — applies when you open the catalog.')
+      : 'Off.';
+  });
+}
+
+// The toggle applies instantly (it is not part of the Save/discard form).
+dropEnabledEl.addEventListener('change', () => {
+  const on = dropEnabledEl.checked;
+  if (!on) {
+    chrome.storage.local.set({ rcfDropEnabled: false }, refreshDropHint);
+    return;
+  }
+  // Content.js refuses to enable with no tiers — refuse here too so the
+  // stored flag can never disagree with what the page will actually do.
+  loadDropCfg((cfg) => {
+    if (!cfg.tiers || !cfg.tiers.length) {
+      dropEnabledEl.checked = false;
+      settingsStatus.textContent = 'Set value tiers below first.';
+      settingsStatus.style.color = '#ea868f';
+      return;
+    }
+    chrome.storage.local.set({ rcfDropEnabled: true }, refreshDropHint);
+  });
+});
+
 function fillSettingsForm() {
+  chrome.storage.local.get('rcfDropEnabled', (res) => {
+    dropEnabledEl.checked = !!(res && res.rcfDropEnabled);
+    refreshDropHint();
+  });
   loadDropCfg((cfg) => {
     document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
     (cfg.price_ranges || []).slice(0, 3).forEach((r, i) => {
@@ -235,18 +279,38 @@ function saveSettingsForm() {
   }});
   status.textContent = 'Saved.';
   status.style.color = '#75b798';
+  settingsDirty = false;
 }
 
 document.getElementById('btn-settings').addEventListener('click', () => {
-  document.getElementById('main-view').style.display = 'none';
-  document.getElementById('settings-view').style.display = 'block';
-  fillSettingsForm();
+  if (settingsView.style.display !== 'none') { leaveSettings(); return; }
+  openSettings();
 });
 
-document.getElementById('btn-close-settings').addEventListener('click', () => {
-  document.getElementById('settings-view').style.display = 'none';
-  document.getElementById('main-view').style.display = 'block';
+function openSettings() {
+  mainView.style.display = 'none';
+  settingsView.style.display = 'block';
+  btnSettings.setAttribute('aria-expanded', 'true');
+  settingsDirty = false;
+  fillSettingsForm();
+}
+
+// Leaving the form must never silently discard typed values.
+settingsView.addEventListener('input', (e) => {
+  // The Enabled checkbox saves itself on change — not a discardable field.
+  if (e.target === dropEnabledEl) return;
+  settingsDirty = true;
 });
+
+function leaveSettings() {
+  if (settingsDirty && !confirm('Discard unsaved settings changes?')) return;
+  settingsDirty = false;
+  settingsView.style.display = 'none';
+  mainView.style.display = 'block';
+  btnSettings.setAttribute('aria-expanded', 'false');
+}
+
+document.getElementById('btn-close-settings').addEventListener('click', leaveSettings);
 
 document.getElementById('btn-save-settings').addEventListener('click', saveSettingsForm);
 

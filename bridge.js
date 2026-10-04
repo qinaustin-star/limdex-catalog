@@ -44,14 +44,39 @@ function syncDropCfg() {
       } catch (e) {}
     }
   });
+  // Same pattern for the on/off flag: the popup writes intent to
+  // chrome.storage even when no catalog page is open; we land it in the
+  // page's localStorage (read by content.js at buildUi) and also push a live
+  // message so an already-open page applies it immediately.
+  chrome.storage.local.get('rcfDropEnabled', (res) => {
+    if (chrome.runtime.lastError) return;
+    const on = !!(res && res.rcfDropEnabled);
+    try { localStorage.setItem('rcf_drop_enabled', String(on)); } catch (e) {}
+    window.postMessage({ type: 'RCF_DROP_STATE', from: 'bridge', enabled: on }, '*');
+  });
 }
 
 if (chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.rcfDropCfg) {
+    if (area !== 'local') return;
+    if (changes.rcfDropCfg) {
       try { localStorage.setItem('rcf_drop_cfg', JSON.stringify(changes.rcfDropCfg.newValue)); }
       catch (e) {}
     }
+    if (changes.rcfDropEnabled) {
+      const on = !!changes.rcfDropEnabled.newValue;
+      try { localStorage.setItem('rcf_drop_enabled', String(on)); } catch (e) {}
+      window.postMessage({ type: 'RCF_DROP_STATE', from: 'bridge', enabled: on }, '*');
+    }
   });
 }
+
+// The page's own toggle announces flips back through postMessage — write them
+// into chrome.storage so the popup shows the same state next time it opens.
+window.addEventListener('message', (e) => {
+  if (e.source !== window || !e.data) return;
+  if (e.data.type === 'RCF_DROP_STATE' && e.data.from === 'page') {
+    chrome.storage.local.set({ rcfDropEnabled: !!e.data.enabled });
+  }
+});
 syncDropCfg();

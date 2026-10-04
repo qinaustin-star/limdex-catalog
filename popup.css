@@ -66,9 +66,41 @@ header .logo span { color: #6ea8fe; }
 }
 
 .divider-label {
+  display: block;
   font-size: 11px;
   color: #adadad;
   margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.view-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.view-sub { margin: 2px 0 12px; }
+
+.ranges {
+  margin: 12px 0 0;
+  padding: 10px;
+  background: #23272b;
+  border: 1px solid #30363c;
+  border-radius: 6px;
+}
+
+.range-head {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.range-head span {
+  flex: 1;
+  padding-left: 8px;
+  font-size: 10px;
+  color: #8b949e;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -151,6 +183,15 @@ button {
 button:hover:not(:disabled) { filter: brightness(1.15); }
 button:disabled { opacity: 0.45; cursor: default; filter: none; }
 
+/* Keyboard focus needs a real ring — a 1px border-colour change is not
+   perceivable enough on its own (WCAG 2.2 focus appearance). */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #6ea8fe;
+  outline-offset: 1px;
+}
+
 #btn-copy     { background: #198754; color: #fff; }
 #btn-download { background: #6c757d; color: #fff; }
 #btn-app-export { background: #0d6efd; color: #fff; }
@@ -185,17 +226,29 @@ button:disabled { opacity: 0.45; cursor: default; filter: none; }
   margin-bottom: 5px;
 }
 
+.range-row:last-child { margin-bottom: 0; }
+
 .range-row input { flex: 1; }
 
 .hint {
   display: block;
-  font-size: 10px;
-  color: #8b949e;
-  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #9aa4ae;
+  margin-top: 4px;
 }
 
-#settings-view .divider-label { margin-top: 10px; }
-#settings-view .divider-label:first-child { margin-top: 0; }
+#settings-view .divider-label { margin-top: 12px; }
+#settings-view .ranges .divider-label { margin-top: 0; }
 
 #btn-save-settings { background: #198754; color: #fff; }
 #btn-close-settings { background: #6c757d; color: #fff; }
+.drop-enable-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.drop-enable-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+.drop-enable-row label { cursor: pointer; }
+.drop-enable-row .hint { margin-top: 0; }
