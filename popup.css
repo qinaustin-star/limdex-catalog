@@ -243,3 +243,12 @@ textarea:focus-visible {
 
 #btn-save-settings { background: #198754; color: #fff; }
 #btn-close-settings { background: #6c757d; color: #fff; }
+.drop-enable-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.drop-enable-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+.drop-enable-row label { cursor: pointer; }
+.drop-enable-row .hint { margin-top: 0; }

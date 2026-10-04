@@ -42,7 +42,12 @@
 
   <div class="body" id="settings-view" style="display:none">
     <h2 class="view-title">Drop Detection</h2>
-    <p class="hint view-sub">The catalog page's toggle decides when this runs. These are its thresholds.</p>
+    <p class="hint view-sub">Enable it here or on the catalog page — both sides stay in sync. These are its thresholds.</p>
+    <div class="drop-enable-row">
+      <input type="checkbox" id="set-drop-enabled">
+      <label for="set-drop-enabled">Enabled</label>
+      <span class="hint" id="drop-enabled-hint"></span>
+    </div>
 
     <label class="divider-label" for="set-tiers">Previous value tiers</label>
     <input type="text" id="set-tiers" aria-describedby="hint-tiers" placeholder="e.g. 100, 500, 1000, 5000">

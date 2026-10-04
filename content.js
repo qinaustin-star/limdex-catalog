@@ -274,17 +274,38 @@ dropWrapper.innerHTML =
 configsWrapper.insertAdjacentElement('afterend', dropWrapper);
 
 const dropToggleBtn = document.getElementById('drop-detection-toggle');
-dropToggleBtn.addEventListener('click', () => {
-  const enabling = !dropToggleBtn.classList.contains('btn-secondary');
+
+// One place that actually applies the state - used by the on-page click,
+// by popup-driven RCF_DROP_STATE messages, and by the reload restore below.
+// Returns false when enabling is refused (no tiers configured).
+function setDropEnabled(enabling, quiet) {
   if (enabling && !loadDropCfg().tiers.length) {
-    alert('Set your value tiers in the extension popup settings (gear) first.');
-    return;
+    if (!quiet) alert('Set your value tiers in the extension popup settings (gear) first.');
+    return false;
   }
   dropToggleBtn.classList.toggle('btn-primary', !enabling);
   dropToggleBtn.classList.toggle('btn-secondary', enabling);
   localStorage.setItem('rcf_drop_enabled', enabling ? 'true' : 'false');
   window.repagination_required = true;
   if (typeof window.filter_control_handler === 'function') window.filter_control_handler();
+  return true;
+}
+
+dropToggleBtn.addEventListener('click', () => {
+  const enabling = !dropToggleBtn.classList.contains('btn-secondary');
+  // Announce page flips so bridge.js mirrors them into chrome.storage and
+  // the popup's Enabled checkbox stays truthful.
+  if (setDropEnabled(enabling, false))
+    window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: enabling }, '*');
+});
+
+// Popup-driven flips (applied live to an already-open page). If enabling is
+// refused here, announce the refusal so stored state corrects itself.
+window.addEventListener('message', (e) => {
+  if (e.source !== window || !e.data) return;
+  if (e.data.type !== 'RCF_DROP_STATE' || e.data.from !== 'bridge') return;
+  if (!setDropEnabled(!!e.data.enabled, true))
+    window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: false }, '*');
 });
 // Restore enabled state from before the reload
 if (localStorage.getItem('rcf_drop_enabled') === 'true') {
