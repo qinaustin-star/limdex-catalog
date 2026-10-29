@@ -1,7 +1,10 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+:root { color-scheme: dark; }
+
 body {
   width: 320px;
+  color-scheme: dark;
   background: #1a1d21;
   color: #e0e0e0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -61,6 +64,10 @@ header .logo span { color: #6ea8fe; }
   50%       { opacity: 0.3; }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .status.loading .dot { animation: none; }
+}
+
 .divider-section {
   margin-bottom: 12px;
 }
@@ -98,6 +105,7 @@ header .logo span { color: #6ea8fe; }
 
 .range-head span {
   flex: 1;
+  min-width: 0;
   padding-left: 8px;
   font-size: 10px;
   color: #8b949e;
@@ -207,7 +215,8 @@ textarea:focus-visible {
 
 /* --- settings view --- */
 #settings-view input[type="text"],
-#settings-view input[type="number"] {
+#settings-view input[type="number"],
+#settings-view textarea {
   width: 100%;
   background: #23272b;
   border: 1px solid #30363c;
@@ -216,6 +225,12 @@ textarea:focus-visible {
   font-size: 12px;
   padding: 5px 8px;
   outline: none;
+}
+
+#settings-view textarea {
+  height: auto;
+  margin-bottom: 0;
+  resize: vertical;
 }
 
 #settings-view input:focus { border-color: #0d6efd; }
@@ -228,7 +243,7 @@ textarea:focus-visible {
 
 .range-row:last-child { margin-bottom: 0; }
 
-.range-row input { flex: 1; }
+.range-row input { flex: 1; min-width: 0; }
 
 .hint {
   display: block;
@@ -246,6 +261,7 @@ textarea:focus-visible {
 .drop-enable-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
 }

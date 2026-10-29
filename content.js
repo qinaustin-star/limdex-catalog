@@ -253,6 +253,7 @@ configsWrapper.innerHTML = `
     <span class="caret"></span>
   </button>
   <div class="dropdown-menu rounded-0" style="min-width: 280px;" role="menu" aria-labelledby="config-dropdown-text" id="config-dropdown-menu">
+    <div class="px-2 py-1 small" style="color: #adadad; white-space: normal;">Load applies the stored setup and reloads the page. Saving with an existing name replaces it.</div>
     <div id="configs-list-container"></div>
     <div class="dropdown-divider"></div>
     <div class="dropdown-item px-2 d-flex" onclick="event.stopPropagation();">
@@ -270,21 +271,27 @@ const dropWrapper = document.createElement('div');
 dropWrapper.className = 'mr-3 w-100';
 dropWrapper.id = 'custom-drop-wrapper';
 dropWrapper.innerHTML =
-  '<button class="btn btn-primary rounded-0 w-100 px-1" id="drop-detection-toggle" title="Hides items that drop detection would remove (price/RAP below the previous value tier)">Drop Detection</button>';
+  '<button class="btn btn-primary rounded-0 w-100 px-1" id="drop-detection-toggle" title="Hides items that drop detection would remove (price/RAP below the previous value tier)" aria-pressed="false">Hide Drop Candidates: Off</button>';
 configsWrapper.insertAdjacentElement('afterend', dropWrapper);
 
 const dropToggleBtn = document.getElementById('drop-detection-toggle');
+
+function renderDropToggle(on) {
+  dropToggleBtn.classList.toggle('btn-primary', !on);
+  dropToggleBtn.classList.toggle('btn-secondary', on);
+  dropToggleBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  dropToggleBtn.textContent = 'Hide Drop Candidates: ' + (on ? 'On' : 'Off');
+}
 
 // One place that actually applies the state - used by the on-page click,
 // by popup-driven RCF_DROP_STATE messages, and by the reload restore below.
 // Returns false when enabling is refused (no tiers configured).
 function setDropEnabled(enabling, quiet) {
   if (enabling && !loadDropCfg().tiers.length) {
-    if (!quiet) alert('Set your value tiers in the extension popup settings (gear) first.');
+    if (!quiet) alert('Enter ascending value tiers, Save thresholds, then enable.');
     return false;
   }
-  dropToggleBtn.classList.toggle('btn-primary', !enabling);
-  dropToggleBtn.classList.toggle('btn-secondary', enabling);
+  renderDropToggle(enabling);
   localStorage.setItem('rcf_drop_enabled', enabling ? 'true' : 'false');
   window.repagination_required = true;
   if (typeof window.filter_control_handler === 'function') window.filter_control_handler();
@@ -308,10 +315,7 @@ window.addEventListener('message', (e) => {
     window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: false }, '*');
 });
 // Restore enabled state from before the reload
-if (localStorage.getItem('rcf_drop_enabled') === 'true') {
-  dropToggleBtn.classList.remove('btn-primary');
-  dropToggleBtn.classList.add('btn-secondary');
-}
+if (localStorage.getItem('rcf_drop_enabled') === 'true') renderDropToggle(true);
 
 // --- delete mode button ---
 // Styled exactly like the site's own trade-ad "Remove" button (send_trade_button).
@@ -328,10 +332,10 @@ deleteBtnWrapper.style.zIndex = '10';
 deleteBtnWrapper.style.display = 'flex';
 deleteBtnWrapper.style.gap = '6px';
 deleteBtnWrapper.innerHTML =
-  '<a class="send_trade_button my-auto btn btn-warning shadow-none" style="padding-top: 5px; padding-bottom: 5px;" ' +
-  'role="button" id="clear-all-filters-btn" title="Clear all filters">Clear</a>' +
-  '<a class="send_trade_button my-auto btn btn-danger shadow-none" style="padding-top: 5px; padding-bottom: 5px;" ' +
-  'role="button" id="delete-mode-toggle" title="Delete mode" aria-pressed="false">Remove</a>';
+  '<button type="button" class="send_trade_button my-auto btn btn-warning shadow-none" style="padding-top: 5px; padding-bottom: 5px;" ' +
+  'id="clear-all-filters-btn" title="Clear all filters">Clear</button>' +
+  '<button type="button" class="send_trade_button my-auto btn btn-danger shadow-none" style="padding-top: 5px; padding-bottom: 5px;" ' +
+  'id="delete-mode-toggle" title="Delete mode" aria-pressed="false">Remove</button>';
 
 // Append into the top navbar itself.
 const navbar = document.querySelector('nav.navbar.bg-primary') || document.querySelector('nav.navbar') || document.body;
@@ -350,6 +354,16 @@ hoverLockStyle.textContent =
   '#delete-mode-toggle:hover:not(.active) { background-color: ' + restingStyle.backgroundColor +
   ' !important; border-color: ' + restingStyle.borderColor + ' !important; }';
 document.head.appendChild(hoverLockStyle);
+
+const focusRingStyle = document.createElement('style');
+focusRingStyle.textContent =
+  '#drop-detection-toggle:focus-visible, #config-dropdown-btn:focus-visible, ' +
+  '#new-config-name:focus-visible, #new-config-btn:focus-visible, ' +
+  '#clear-all-filters-btn:focus-visible, #delete-mode-toggle:focus-visible, ' +
+  '#filter-button-custom-clear-all:focus-visible, #filter-button-custom-pane-close:focus-visible, ' +
+  '#custom-filters input:focus-visible, .config-item button:focus-visible ' +
+  '{ outline: 2px solid #6ea8fe; outline-offset: 1px; }';
+document.head.appendChild(focusRingStyle);
 
 deleteToggleBtn.addEventListener('click', (e) => {
   e.preventDefault();
@@ -402,21 +416,27 @@ function renderConfigs() {
   const configs = loadConfigs();
   for (const [name, state] of Object.entries(configs)) {
     const item = document.createElement('div');
-    item.className = 'dropdown-item config-item d-flex justify-content-between align-items-center px-2 py-1';
+    item.className = 'dropdown-item config-item px-2 py-1';
     item.style.cursor = 'default';
+    item.style.whiteSpace = 'normal';
     const label = document.createElement('span');
-    label.className = 'text-truncate mr-2';
-    label.style.maxWidth = '120px';
+    label.className = 'd-block';
+    label.style.wordBreak = 'break-word';
     label.title = name;
     label.textContent = name;
     const btns = document.createElement('div');
-    btns.className = 'd-flex';
-    for (const [action, cls, text] of [['load', 'btn-success', 'Load'], ['save', 'btn-warning', 'Save'], ['delete', 'btn-danger', 'X']]) {
+    btns.className = 'd-flex mt-1';
+    for (const [action, cls, text, aria] of [
+      ['load',   'btn-success', 'Load Setup',           'Load Setup: '],
+      ['save',   'btn-warning', 'Replace with Current', 'Replace with Current: '],
+      ['delete', 'btn-danger',  'Delete',               'Delete '],
+    ]) {
       const b = document.createElement('button');
       b.className = 'btn btn-sm ' + cls + ' py-0 px-1' + (action === 'delete' ? '' : ' mr-1');
       b.dataset.action = action;
       b.dataset.name = name;
       b.textContent = text;
+      b.setAttribute('aria-label', aria + name);
       btns.appendChild(b);
     }
     item.appendChild(label);
@@ -460,7 +480,7 @@ function setupConfigListeners() {
         renderConfigs();
         console.log(DEBUG_PREFIX, 'Config saved');
         btn.textContent = 'Saved!';
-        setTimeout(() => btn.textContent = 'Save', 1000);
+        setTimeout(() => btn.textContent = 'Replace with Current', 1000);
       } else if (action === 'load') {
         const state = configs[name];
         if (state) {
@@ -585,11 +605,7 @@ document.getElementById('clear-all-filters-btn').addEventListener('click', (e) =
   }
   for (const k of rcfCustomKeys) localStorage.removeItem(k);
   // Deactivate Drop Detection too
-  const dropBtn = document.getElementById('drop-detection-toggle');
-  if (dropBtn) {
-    dropBtn.classList.remove('btn-secondary');
-    dropBtn.classList.add('btn-primary');
-  }
+  renderDropToggle(false);
   localStorage.setItem('rcf_drop_enabled', 'false');
   document.getElementById('filter-button-custom-clear-all').style.display = 'none';
 
@@ -646,67 +662,65 @@ document.addEventListener('click', (e) => {
         <div class="mt-auto ml-2 small" style="color: #adadad;">Custom Filters</div>
         <div class="d-flex">
           <div class="ml-1" data-toggle="tooltip" title="Clear custom filters">
-            <a class="filter-pane-top-button btn btn-primary" id="filter-button-custom-clear-all">
+            <button type="button" class="filter-pane-top-button btn btn-primary" id="filter-button-custom-clear-all" aria-label="Clear custom filters">
               <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="1.25em" height="1.25em" style="vertical-align: -0.125em;-ms-transform: rotate(360deg); -webkit-transform: rotate(360deg); transform: rotate(360deg);" preserveAspectRatio="xMidYMid meet" viewBox="0 0 24 24"><path d="M20 16V4H8v12h12m2 0a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4c0-1.11.89-2 2-2h12a2 2 0 0 1 2 2v12m-6 4v2H4a2 2 0 0 1-2-2V7h2v13h12z" fill="#fff"></path></svg>
-            </a>
+            </button>
           </div>
           <div data-toggle="tooltip" title="Close">
-            <div data-toggle="collapse" data-target="#custom-filters" role="button" aria-expanded="true" aria-controls="custom-filters">
-              <div class="filter-pane-top-button btn btn-primary" id="filter-button-custom-pane-close">
-                <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="1.25em" height="1.25em" style="vertical-align: -0.125em;-ms-transform: rotate(360deg); -webkit-transform: rotate(360deg); transform: rotate(360deg);" preserveAspectRatio="xMidYMid meet" viewBox="0 0 24 24"><path d="M10.657 12.071L5 6.414L6.414 5l5.657 5.657L17.728 5l1.414 1.414l-5.657 5.657l5.657 5.657l-1.414 1.414l-5.657-5.657l-5.657 5.657L5 17.728z" fill="#fff" fill-rule="evenodd"></path></svg>
-               </div>
-            </div>
+            <button type="button" data-toggle="collapse" data-target="#custom-filters" aria-expanded="true" aria-controls="custom-filters" aria-label="Close" class="filter-pane-top-button btn btn-primary" id="filter-button-custom-pane-close">
+              <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="1.25em" height="1.25em" style="vertical-align: -0.125em;-ms-transform: rotate(360deg); -webkit-transform: rotate(360deg); transform: rotate(360deg);" preserveAspectRatio="xMidYMid meet" viewBox="0 0 24 24"><path d="M10.657 12.071L5 6.414L6.414 5l5.657 5.657L17.728 5l1.414 1.414l-5.657 5.657l5.657 5.657l-1.414 1.414l-5.657-5.657l-5.657 5.657L5 17.728z" fill="#fff" fill-rule="evenodd"></path></svg>
+            </button>
           </div>
         </div>
       </div>
       <div class="d-flex flex-wrap" style="background-color: #30363c; padding-top: 8px;">
         <div class="filter-range-pair">
           <div>
-            <div class="stat-textbox-title-small">Min Upmark %</div>
+            <label class="stat-textbox-title-small" for="filter-price-premium-min" style="display: block;">Min Upmark %</label>
             <input class="filter-text-box form-control" id="filter-price-premium-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <div class="stat-textbox-title-small">Max Upmark %</div>
+            <label class="stat-textbox-title-small" for="filter-price-premium-max" style="display: block;">Max Upmark %</label>
             <input class="filter-text-box form-control" id="filter-price-premium-max" type="number" data-field="max">
           </div>
         </div>
         <div class="filter-range-pair">
           <div>
-            <div class="stat-textbox-title-small">Min Total Copies</div>
+            <label class="stat-textbox-title-small" for="filter-copies-min" style="display: block;">Min Total Copies</label>
             <input class="filter-text-box form-control" id="filter-copies-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <div class="stat-textbox-title-small">Max Total Copies</div>
+            <label class="stat-textbox-title-small" for="filter-copies-max" style="display: block;">Max Total Copies</label>
             <input class="filter-text-box form-control" id="filter-copies-max" type="number" data-field="max">
           </div>
         </div>
         <div class="filter-range-pair">
           <div>
-            <div class="stat-textbox-title-small">Min Hoarded %</div>
+            <label class="stat-textbox-title-small" for="filter-hoarded-min" style="display: block;">Min Hoarded %</label>
             <input class="filter-text-box form-control" id="filter-hoarded-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <div class="stat-textbox-title-small">Max Hoarded %</div>
+            <label class="stat-textbox-title-small" for="filter-hoarded-max" style="display: block;">Max Hoarded %</label>
             <input class="filter-text-box form-control" id="filter-hoarded-max" type="number" data-field="max">
           </div>
         </div>
         <div class="filter-range-pair">
           <div>
-            <div class="stat-textbox-title-small">Min Sellers</div>
+            <label class="stat-textbox-title-small" for="filter-sellers-min" style="display: block;">Min Sellers</label>
             <input class="filter-text-box form-control" id="filter-sellers-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <div class="stat-textbox-title-small">Max Sellers</div>
+            <label class="stat-textbox-title-small" for="filter-sellers-max" style="display: block;">Max Sellers</label>
             <input class="filter-text-box form-control" id="filter-sellers-max" type="number" data-field="max">
           </div>
         </div>
         <div class="filter-range-pair">
           <div>
-            <div class="stat-textbox-title-small">Min Owners</div>
+            <label class="stat-textbox-title-small" for="filter-owners-min" style="display: block;">Min Owners</label>
             <input class="filter-text-box form-control" id="filter-owners-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <div class="stat-textbox-title-small">Max Owners</div>
+            <label class="stat-textbox-title-small" for="filter-owners-max" style="display: block;">Max Owners</label>
             <input class="filter-text-box form-control" id="filter-owners-max" type="number" data-field="max">
           </div>
         </div>

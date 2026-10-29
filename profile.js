@@ -59,6 +59,15 @@
     ugcNavItem.parentNode.insertBefore(li, ugcNavItem);
     console.log(DEBUG_PREFIX, 'Catalog Limiteds tab injected.');
 
+    const help = document.createElement('p');
+    help.id = 'catalog-limiteds-help';
+    help.className = 'small text-muted';
+    help.textContent = "Shows only this player's limiteds that were in the last " +
+      'catalog result saved in this browser. Revisit the Catalog page after changing filters.';
+    const navList = ugcNavItem.parentNode;
+    navList.parentNode.insertBefore(help, navList.nextSibling);
+    a.setAttribute('aria-describedby', help.id);
+
     // --- Deactivate when any native tab is clicked ---
     document.querySelectorAll('a[data-toggle="tab"]').forEach(nativeTab => {
       nativeTab.addEventListener('click', () => {

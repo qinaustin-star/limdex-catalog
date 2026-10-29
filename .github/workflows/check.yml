@@ -17,7 +17,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: JavaScript syntax
-        run: for f in *.js; do node --check "$f"; done
+        run: for f in *.js test/*.js; do node --check "$f"; done
+      - name: UX regression test
+        run: node test/ux_proposals.test.js
       - name: JSON + Python syntax
         run: |
           python3 -c "import json; json.load(open('manifest.json'))"

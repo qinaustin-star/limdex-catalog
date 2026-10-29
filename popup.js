@@ -68,9 +68,9 @@ function setResults(ids, filters) {
   }
 
   renderOutput();
-  countBadge.textContent = ids.length + ' item' + (ids.length !== 1 ? 's' : '');
+  countBadge.textContent = 'Preview: ' + ids.length;
   countBadge.style.display = 'inline';
-  setStatus('ready', 'Ready — ' + ids.length + ' item' + (ids.length !== 1 ? 's' : '') + ' exported.');
+  setStatus('ready', ids.length + ' item ID' + (ids.length !== 1 ? 's' : '') + ' ready to export.');
   btnCopy.disabled = false;
   btnDownload.disabled = false;
   btnAppExport.disabled = false;
@@ -126,19 +126,22 @@ btnAppExport.addEventListener('click', () => {
   if (!rawIds.length) return;
   const prev = btnAppExport.textContent;
   btnAppExport.disabled = true;
-  setStatus('loading', 'Sending to Rolimons App…');
+  setStatus('loading', 'Staging IDs…');
   try {
     chrome.runtime.sendNativeMessage('rolimons_sync',
       { snipe_item_ids: rawIds.map(Number), filters: lastFilters }, (response) => {
         btnAppExport.disabled = false;
         if (chrome.runtime.lastError) {
           setStatus('error',
-            'Native host not installed — run install_host.bat in the extension folder, then restart Chrome.');
+            "Chrome couldn't communicate with the export host. If it isn't installed, " +
+            'run install_host.bat in the Rolimons Extension folder with this extension\'s ID, ' +
+            'then restart Chrome and reload the extension. If already installed, check its ' +
+            'registration and launcher.');
           return;
         }
         if (response && response.ok) {
-          setStatus('ready', 'Sent ' + response.count + ' item' +
-            (response.count !== 1 ? 's' : '') + ' to the Rolimons App snipe list.');
+          setStatus('ready', response.count + ' IDs staged — not applied. ' +
+            'Open Rolimons App → Deals → Extension → Load.');
         } else {
           setStatus('error', 'App sync failed: ' + ((response && response.error) || 'unknown error'));
         }
@@ -224,7 +227,7 @@ dropEnabledEl.addEventListener('change', () => {
   loadDropCfg((cfg) => {
     if (!cfg.tiers || !cfg.tiers.length) {
       dropEnabledEl.checked = false;
-      settingsStatus.textContent = 'Set value tiers below first.';
+      settingsStatus.textContent = 'Enter ascending value tiers, Save thresholds, then enable.';
       settingsStatus.style.color = '#ea868f';
       return;
     }
@@ -303,7 +306,7 @@ settingsView.addEventListener('input', (e) => {
 });
 
 function leaveSettings() {
-  if (settingsDirty && !confirm('Discard unsaved settings changes?')) return;
+  if (settingsDirty && !confirm('Discard unsaved threshold changes?')) return;
   settingsDirty = false;
   settingsView.style.display = 'none';
   mainView.style.display = 'block';
