@@ -29,7 +29,7 @@
         <button class="preset" data-value="custom" aria-pressed="false">Custom</button>
       </div>
       <input type="text" id="custom-divider" aria-label="Custom divider" placeholder="e.g.  ,   or  |" style="display:none">
-      <span class="hint">Does not affect Stage in App. Blank custom separator uses a new line.</span>
+
     </div>
 
     <textarea id="output" aria-label="ID preview" placeholder="Item IDs will appear here..." readonly></textarea>
@@ -39,23 +39,23 @@
       <button id="btn-download" disabled>Download</button>
       <button id="btn-app-export" disabled title="Stage these IDs for manual loading in Rolimons App">Stage in App</button>
     </div>
-    <span class="hint" id="preview-hint">Preview from the catalog when this popup opened — reopen it to refresh. Review active filters and saved setups on the catalog before sending.</span>
-    <span class="hint" id="staging-hint">Stage in App stores the IDs for manual loading in Rolimons App → Deals → Extension → Load. The app can be closed while staging.</span>
+    <span class="hint" id="preview-hint" hidden style="display:none">Preview from the catalog when this popup opened — reopen it to refresh. Review active filters and saved setups on the catalog before sending.</span>
+    <span class="hint" id="staging-hint" hidden style="display:none">Stage in App stores the IDs for manual loading in Rolimons App → Deals → Extension → Load. The app can be closed while staging.</span>
   </div>
 
   <div class="body" id="settings-view" style="display:none">
     <h2 class="view-title">Drop Detection</h2>
-    <p class="hint view-sub">Enable it here or on the catalog page — both sides stay in sync. When enabled, drop candidates are excluded from catalog results and exports.</p>
+
     <div class="drop-enable-row">
       <input type="checkbox" id="set-drop-enabled">
-      <label for="set-drop-enabled">Enabled <span class="hint" style="display:inline;margin-top:0">— applies immediately</span></label>
+      <label for="set-drop-enabled">Enabled</label>
       <span class="hint" id="drop-enabled-hint"></span>
     </div>
 
-    <div class="divider-label">Thresholds — Save to apply</div>
+
     <label class="divider-label" for="set-tiers" style="margin-top:6px">Previous value tiers</label>
     <textarea id="set-tiers" rows="3" aria-describedby="hint-tiers" placeholder="e.g. 100, 500, 1000, 5000"></textarea>
-    <span class="hint" id="hint-tiers">Ascending, comma separated. An item is a drop candidate when its price/RAP fell below the largest tier under its value.</span>
+    <span class="hint" id="hint-tiers" hidden style="display:none">Ascending, comma separated. An item is a drop candidate when its price/RAP fell below the largest tier under its value.</span>
 
     <div class="ranges">
       <span class="divider-label" id="ranges-label">Tolerance ranges</span>
@@ -84,13 +84,13 @@
 
     <label class="divider-label" for="set-whitelist">Whitelist item IDs</label>
     <input type="text" id="set-whitelist" aria-describedby="hint-whitelist" placeholder="comma separated IDs">
-    <span class="hint" id="hint-whitelist">Never flagged as a drop candidate.</span>
+    <span class="hint" id="hint-whitelist" hidden style="display:none">Never flagged as a drop candidate.</span>
 
     <div class="actions">
       <button id="btn-save-settings">Save Thresholds</button>
       <button id="btn-close-settings">Back to Export</button>
     </div>
-    <span class="hint">Back to Export asks to discard unsaved threshold changes.</span>
+
     <span class="hint" id="settings-status" role="status" aria-live="polite"></span>
   </div>
 
