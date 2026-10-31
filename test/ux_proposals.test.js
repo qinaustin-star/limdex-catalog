@@ -60,10 +60,13 @@ function loadPopup(opts) {
   const o = opts || {};
   const els = {};
   const storageData = Object.assign({ rcfDropCfg: null, rcfDropEnabled: false }, o.storage);
+  if (o.noCfgKey) delete storageData.rcfDropCfg;
   const nativeCalls = [];
+  const fetchCalls = [];
   const chrome = {
     runtime: {
       lastError: null,
+      getURL: (p) => 'chrome-extension://test-id/' + p,
       sendNativeMessage: (host, payload, cb) => {
         nativeCalls.push({ host, payload });
         if (o.nativeError) {
@@ -86,8 +89,18 @@ function loadPopup(opts) {
     },
     storage: {
       local: {
-        get: (_k, cb) => cb(Object.assign({}, storageData)),
-        set: (obj, cb) => { Object.assign(storageData, obj); if (cb) cb(); },
+        get: (_k, cb) => {
+          const res = Object.assign({}, storageData);
+          if (cb) return cb(res);
+          return Promise.resolve(res);
+        },
+        set: (obj, cb) => {
+          if (o.rejectConfigWrites && obj.rcfDropCfg)
+            return Promise.reject(new Error('mock storage write failure'));
+          Object.assign(storageData, obj);
+          if (cb) return cb();
+          return Promise.resolve();
+        },
       },
       onChanged: null,
     },
@@ -99,7 +112,15 @@ function loadPopup(opts) {
   };
   const sandbox = {
     document, chrome,
-    localStorage: makeLocalStorage(),
+    localStorage: makeLocalStorage(o.localSeed),
+    fetch: (url) => {
+      fetchCalls.push(url);
+      if (o.fetchImpl) return o.fetchImpl(url);
+      if (String(url).endsWith('Values.txt'))
+        return Promise.resolve({
+          ok: true, text: () => Promise.resolve(read('Values.txt')) });
+      return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
+    },
     navigator: { clipboard: { writeText: () => Promise.resolve() } },
     confirm: () => true,
     setTimeout: () => 0, clearTimeout() {},
@@ -108,7 +129,7 @@ function loadPopup(opts) {
   };
   vm.createContext(sandbox);
   vm.runInContext(read('popup.js'), sandbox, { filename: 'popup.js' });
-  return { els, chrome, storageData, nativeCalls };
+  return { els, chrome, storageData, nativeCalls, fetchCalls };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -153,6 +174,7 @@ test('tiers field accepts comma- and newline-separated values', async () => {
   await flush();
   els['settings-view'].style.display = 'none';
   els['btn-settings'].click();
+  await flush();
   assert.strictEqual(els['set-tiers'].value, '100, 500');
   els['set-tiers'].value = '100,\n500, 1000';
   (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
@@ -163,10 +185,14 @@ test('tiers field accepts comma- and newline-separated values', async () => {
 });
 
 test('enabling with no saved tiers refuses with the approved message', async () => {
-  const { els, storageData } = loadPopup({ storage: { rcfDropCfg: { tiers: [] } } });
+  const { els, storageData } = loadPopup({ storage: {
+    rcfDefaultTiersLoaded: true,  // intentionally cleared — bundle must not reseed
+    rcfDropCfg: { tiers: [] },
+  } });
   await flush();
   els['set-drop-enabled'].checked = true;
   (els['set-drop-enabled'].listeners.change || []).forEach((f) => f({ target: els['set-drop-enabled'] }));
+  await flush();
   assert.strictEqual(els['settings-status'].textContent,
     'Enter ascending value tiers, Save thresholds, then enable.');
   assert.strictEqual(els['set-drop-enabled'].checked, false);
@@ -399,4 +425,131 @@ test('profile tab has no injected cache-help paragraph', () => {
   const src = read('profile.js');
   assert.ok(!src.includes('catalog-limiteds-help'), 'help paragraph removed');
   assert.ok(!src.includes('aria-describedby'), 'no injected describedby');
+});
+
+// --- bundled Values.txt one-time tier seed ---
+const plain = (x) => JSON.parse(JSON.stringify(x));
+const BUNDLED_TIERS = read('Values.txt').split(/[,\r\n]+/)
+  .map((s) => s.trim()).filter(Boolean).map(Number);
+
+test('fresh popup seeds tiers from bundled Values.txt once', async () => {
+  const { els, storageData, fetchCalls } = loadPopup();
+  await flush();
+  assert.strictEqual(fetchCalls.length, 1);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), BUNDLED_TIERS);
+  assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
+  assert.strictEqual(storageData.rcfDropEnabled, false);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.price_ranges),
+    [{ low: 0, high: 5000, tol: 50 }, { low: 5001, high: 20000, tol: 100 }, { low: 20001, high: 100000, tol: 200 }]);
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  assert.strictEqual(els['set-tiers'].value, BUNDLED_TIERS.join(', '));
+});
+
+test('empty tiers with custom fields seeds only tiers', async () => {
+  const custom = { tiers: [], price_ranges: [{ low: 1, high: 2, tol: 3 }],
+    whitelist: [7], max_value_threshold: 5, extra_flag: 'x' };
+  const { storageData } = loadPopup({ storage: { rcfDropCfg: custom } });
+  await flush();
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), BUNDLED_TIERS);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.price_ranges), custom.price_ranges);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.whitelist), [7]);
+  assert.strictEqual(storageData.rcfDropCfg.max_value_threshold, 5);
+  assert.strictEqual(storageData.rcfDropCfg.extra_flag, 'x');
+});
+
+test('existing nonempty custom tiers never reseed or fetch', async () => {
+  const { storageData, fetchCalls } = loadPopup({ storage: {
+    rcfDropCfg: { tiers: [42, 99], price_ranges: [] } } });
+  await flush();
+  assert.strictEqual(fetchCalls.length, 0);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), [42, 99]);
+  assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
+});
+
+test('marker with empty tiers stays empty and never fetches', async () => {
+  const { storageData, fetchCalls } = loadPopup({ storage: {
+    rcfDefaultTiersLoaded: true, rcfDropCfg: { tiers: [] } } });
+  await flush();
+  assert.strictEqual(fetchCalls.length, 0);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), []);
+});
+
+test('user save of cleared list marks flag so bundle never reseeds', async () => {
+  const { els, storageData } = loadPopup();
+  await flush();
+  assert.ok(storageData.rcfDropCfg.tiers.length > 0);
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  els['set-tiers'].value = '';
+  (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), []);
+  assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
+  const reload = loadPopup({ storage: storageData });
+  await flush();
+  assert.strictEqual(reload.fetchCalls.length, 0);
+  assert.deepStrictEqual(plain(reload.storageData.rcfDropCfg.tiers), []);
+});
+
+test('legacy popup localStorage config migrates before seed', async () => {
+  const { storageData, fetchCalls } = loadPopup({
+    noCfgKey: true,
+    localSeed: { rcf_drop_cfg: JSON.stringify({ tiers: [9, 99], price_ranges: [], whitelist: [3] }) },
+  });
+  await flush();
+  assert.strictEqual(fetchCalls.length, 0);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), [9, 99]);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.whitelist), [3]);
+  assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
+});
+
+test('failed legacy migration does not mark tiers as loaded', async () => {
+  const { storageData, fetchCalls } = loadPopup({
+    noCfgKey: true,
+    rejectConfigWrites: true,
+    localSeed: { rcf_drop_cfg: JSON.stringify({ tiers: [9, 99] }) },
+  });
+  await flush();
+  assert.strictEqual(storageData.rcfDropCfg, undefined);
+  assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
+  assert.strictEqual(fetchCalls.length, 0);
+});
+
+test('concurrent nonempty save while bundle fetch is pending wins', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { storageData } = loadPopup({ fetchImpl: () => gate });
+  Object.assign(storageData, {
+    rcfDefaultTiersLoaded: true,
+    rcfDropCfg: { tiers: [42], price_ranges: [], whitelist: [] },
+  });
+  release({ ok: true, text: () => Promise.resolve(read('Values.txt')) });
+  await flush();
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), [42]);
+});
+
+test('bundled file failure shows conditional error, preserves config', async () => {
+  const { els, storageData, fetchCalls } = loadPopup({
+    fetchImpl: () => Promise.resolve({ ok: false, status: 404 }),
+  });
+  await flush();
+  assert.strictEqual(fetchCalls.length, 1);
+  assert.strictEqual(storageData.rcfDropCfg, null);
+  assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  assert.strictEqual(els['settings-status'].textContent, 'Could not load bundled tiers.');
+});
+
+test('non-ascending bundled file is rejected like a failure', async () => {
+  const { storageData } = loadPopup({
+    fetchImpl: () => Promise.resolve({
+      ok: true, text: () => Promise.resolve('500, 100, abc') }),
+  });
+  await flush();
+  assert.strictEqual(storageData.rcfDropCfg, null);
+  assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
 });

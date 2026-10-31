@@ -14,6 +14,9 @@ drops, and exports the filtered item IDs straight into the Rolimons desktop app.
   and reload it later; delete from the same dropdown
 - **Drop detection** — hides listings whose price and RAP have collapsed below the
   previous value tier; editable tiers wholesale from a pasted `Values.txt`
+- **Initial tiers** - bundled `Values.txt` is a fixed copy from Trade Bot's
+  `data/Values.txt`. It fills empty tier settings once, preserves existing lists,
+  and never syncs later Trade Bot edits or replaces later extension edits.
 - **Export** the filtered item IDs — copy, download, or **App Export** directly into the
   Rolimons App's snipe list through a native messaging host
 

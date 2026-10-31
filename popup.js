@@ -191,12 +191,62 @@ const DROP_DEFAULTS = {
   tiers: [],
 };
 
+let dropCfgInitFailed = false;
+
+async function initializeDropCfg() {
+  const keys = ['rcfDropCfg', 'rcfDefaultTiersLoaded'];
+  const saved = await chrome.storage.local.get(keys);
+  if (saved.rcfDefaultTiersLoaded) return;
+
+  let cfg = saved.rcfDropCfg;
+  if (cfg === undefined) {
+    let legacy;
+    try {
+      legacy = JSON.parse(localStorage.getItem('rcf_drop_cfg'));
+    } catch (e) {}
+    if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+      cfg = Object.assign({}, DROP_DEFAULTS, legacy);
+      await chrome.storage.local.set({ rcfDropCfg: cfg });
+    }
+  }
+  if (cfg && Array.isArray(cfg.tiers) && cfg.tiers.length) {
+    await chrome.storage.local.set({ rcfDefaultTiersLoaded: true });
+    return;
+  }
+
+  const response = await fetch(chrome.runtime.getURL('Values.txt'));
+  if (!response.ok) throw new Error('Bundled tiers unavailable');
+  const tokens = (await response.text()).split(/[,\r\n]+/)
+    .map(s => s.trim()).filter(Boolean);
+  const tiers = tokens.map(Number);
+  if (!tiers.length || tiers.some((n, i) =>
+    !Number.isFinite(n) || n <= 0 || (i > 0 && n <= tiers[i - 1]))) {
+    throw new Error('Invalid bundled tiers');
+  }
+
+  // Recheck after reading the file so a concurrent settings save wins.
+  const latest = await chrome.storage.local.get(keys);
+  if (latest.rcfDefaultTiersLoaded) return;
+  const current = Object.assign({}, DROP_DEFAULTS, latest.rcfDropCfg || cfg);
+  const changes = { rcfDefaultTiersLoaded: true };
+  if (!Array.isArray(current.tiers) || !current.tiers.length) {
+    changes.rcfDropCfg = Object.assign({}, current, { tiers });
+  }
+  await chrome.storage.local.set(changes);
+}
+
 function loadDropCfg(cb) {
-  chrome.storage.local.get('rcfDropCfg', (res) => {
-    if (chrome.runtime.lastError) { cb(Object.assign({}, DROP_DEFAULTS)); return; }
-    const cfg = res && res.rcfDropCfg;
-    cb(cfg && typeof cfg === 'object' ? Object.assign({}, DROP_DEFAULTS, cfg)
-                                      : Object.assign({}, DROP_DEFAULTS));
+  dropCfgReady.then(() => {
+    chrome.storage.local.get('rcfDropCfg', (res) => {
+      if (dropCfgInitFailed) {
+        settingsStatus.textContent = 'Could not load bundled tiers.';
+        settingsStatus.style.color = '#ea868f';
+      }
+      if (chrome.runtime.lastError) { cb(Object.assign({}, DROP_DEFAULTS)); return; }
+      const cfg = res && res.rcfDropCfg;
+      cb(cfg && typeof cfg === 'object' ? Object.assign({}, DROP_DEFAULTS, cfg)
+                                        : Object.assign({}, DROP_DEFAULTS));
+    });
   });
 }
 
@@ -261,7 +311,7 @@ function saveSettingsForm() {
   const maxT = Number(document.getElementById('set-max-threshold').value);
   const whitelist = document.getElementById('set-whitelist').value
     .split(',').map(s => s.trim()).filter(Boolean);
-  chrome.storage.local.set({ rcfDropCfg: {
+  chrome.storage.local.set({ rcfDefaultTiersLoaded: true, rcfDropCfg: {
     max_value_threshold: Number.isFinite(maxT) && maxT > 0 ? maxT : 100000,
     price_ranges,
     whitelist,
@@ -304,22 +354,9 @@ document.getElementById('btn-close-settings').addEventListener('click', leaveSet
 
 document.getElementById('btn-save-settings').addEventListener('click', saveSettingsForm);
 
-// One-time migration: anything saved before v1.2.1 lived in the popup's own
-// localStorage (invisible to the page) — move it into chrome.storage.
-(function migrateOldDropCfg() {
-  chrome.storage.local.get('rcfDropCfg', (res) => {
-    if (chrome.runtime.lastError) return;
-    if (res && res.rcfDropCfg !== undefined) return; // already migrated/saved
-    try {
-      const raw = localStorage.getItem('rcf_drop_cfg');
-      if (raw) {
-        const cfg = JSON.parse(raw);
-        if (cfg && typeof cfg === 'object')
-          chrome.storage.local.set({ rcfDropCfg: Object.assign({}, DROP_DEFAULTS, cfg) });
-      }
-    } catch (e) {}
-  });
-})();
+const dropCfgReady = initializeDropCfg().catch(() => {
+  dropCfgInitFailed = true;
+});
 
 // Auto-fetch on open
 doExport();
