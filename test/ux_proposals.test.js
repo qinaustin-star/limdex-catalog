@@ -59,10 +59,13 @@ function slice(src, startMarker, endMarker) {
 function loadPopup(opts) {
   const o = opts || {};
   const els = {};
+  els['settings-view'] = makeEl('settings-view');
+  els['settings-view'].style.display = 'none';  // matches real markup
   const storageData = Object.assign({ rcfDropCfg: null, rcfDropEnabled: false }, o.storage);
   if (o.noCfgKey) delete storageData.rcfDropCfg;
   const nativeCalls = [];
   const fetchCalls = [];
+  const deferred = { sendMsgCb: null };
   const chrome = {
     runtime: {
       lastError: null,
@@ -85,7 +88,10 @@ function loadPopup(opts) {
         if (cb) cb(tabs);
         return Promise.resolve(tabs);
       },
-      sendMessage: (_id, _msg, cb) => cb({ ids: o.ids || [11, 22, 33], filters: null }),
+      sendMessage: (_id, _msg, cb) => {
+        if (o.deferSendMessage) { deferred.sendMsgCb = cb; return; }
+        cb({ ids: o.ids || [11, 22, 33], filters: null });
+      },
     },
     storage: {
       local: {
@@ -122,14 +128,14 @@ function loadPopup(opts) {
       return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
     },
     navigator: { clipboard: { writeText: () => Promise.resolve() } },
-    confirm: () => true,
+    confirm: o.confirm || (() => true),
     setTimeout: () => 0, clearTimeout() {},
     Blob: function () {}, URL: { createObjectURL: () => 'x', revokeObjectURL() {} },
     console,
   };
   vm.createContext(sandbox);
   vm.runInContext(read('popup.js'), sandbox, { filename: 'popup.js' });
-  return { els, chrome, storageData, nativeCalls, fetchCalls };
+  return { els, chrome, storageData, nativeCalls, fetchCalls, deferred };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -137,7 +143,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 test('ready copy says IDs are ready to export, not already exported', async () => {
   const { els } = loadPopup();
   await flush();
-  assert.strictEqual(els['status-text'].textContent, '3 item IDs ready to export.');
+  assert.strictEqual(els['status-text'].textContent, '3 IDs ready.');
   assert.strictEqual(els['output'].value, '11\n22\n33');
   assert.strictEqual(els['count-badge'].textContent, 'Preview: 3');
 });
@@ -150,7 +156,7 @@ test('Stage in App acknowledges response.count, distinct from preview count', as
   assert.strictEqual(nativeCalls[0].host, 'rolimons_sync');
   assert.deepStrictEqual(nativeCalls[0].payload.snipe_item_ids, [11, 22, 33]);
   assert.strictEqual(els['status-text'].textContent,
-    '2 IDs staged — not applied. Open Rolimons App → Deals → Extension → Load.');
+    '2 IDs staged; not applied.');
 });
 
 test('native transport failure keeps preview and gives conditional recovery copy', async () => {
@@ -158,10 +164,8 @@ test('native transport failure keeps preview and gives conditional recovery copy
   await flush();
   els['btn-app-export'].click();
   const msg = els['status-text'].textContent;
-  assert.ok(msg.includes("couldn't communicate with the export host"), msg);
-  assert.ok(msg.includes('install_host.bat'), msg);
-  assert.ok(msg.includes('check its'), msg);
-  assert.ok(!msg.includes('not installed —'), msg);
+  assert.strictEqual(msg, 'Host communication failed. Check host setup.');
+  assert.ok(!msg.includes('install_host.bat'), msg);
   assert.strictEqual(els['output'].value, '11\n22\n33');
   assert.strictEqual(els['btn-copy'].disabled, false);
   assert.strictEqual(els['btn-download'].disabled, false);
@@ -184,46 +188,45 @@ test('tiers field accepts comma- and newline-separated values', async () => {
   assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500,1000');
 });
 
-test('enabling with no saved tiers refuses with the approved message', async () => {
-  const { els, storageData } = loadPopup({ storage: {
-    rcfDefaultTiersLoaded: true,  // intentionally cleared — bundle must not reseed
-    rcfDropCfg: { tiers: [] },
-  } });
+test('popup has no drop-enabled toggle and never mutates rcfDropEnabled', async () => {
+  const js = read('popup.js');
+  assert.ok(!js.includes('set-drop-enabled'), 'no popup toggle element');
+  assert.ok(!js.includes('rcfDropEnabled: true'), 'popup never enables detection');
+  assert.ok(!js.includes('rcfDropEnabled: false'), 'popup never disables detection');
+  const html = read('popup.html');
+  assert.ok(!html.includes('drop-enable-row'), 'checkbox row removed');
+  const { storageData } = loadPopup({ storage: { rcfDropEnabled: true } });
   await flush();
-  els['set-drop-enabled'].checked = true;
-  (els['set-drop-enabled'].listeners.change || []).forEach((f) => f({ target: els['set-drop-enabled'] }));
-  await flush();
-  assert.strictEqual(els['settings-status'].textContent,
-    'Enter ascending value tiers, Save thresholds, then enable.');
-  assert.strictEqual(els['set-drop-enabled'].checked, false);
-  assert.notStrictEqual(storageData.rcfDropEnabled, true);
+  assert.strictEqual(storageData.rcfDropEnabled, true);
 });
 
 test('popup.html carries the approved labels and grouping without helper copy', () => {
   const html = read('popup.html');
   for (const s of [
     'aria-label="ID preview"',
-    'Stage in App',
-    'Stage these IDs for manual loading in Rolimons App',
+    'Stage in Rolimons App',
     'Preview: 0',
     '<textarea id="set-tiers" rows="3"',
     'Save Thresholds',
     'Back to Export',
-    '>Enabled</label>',
+    'title="Stage in Rolimons App"',
+    'aria-label="Stage in Rolimons App"',
+    '>Stage</button>',
+    'Open Rolimons Catalog.',
   ]) assert.ok(html.includes(s), 'popup.html contains: ' + s);
   assert.ok(!html.includes('>App Export<'), 'old App Export label gone');
   assert.ok(!html.includes('id="set-tiers" aria-describedby="hint-tiers" placeholder'), 'old single-line input gone');
   assert.ok(!html.includes('drop-enabled-hint'), 'dynamic On/Off hint span removed');
-  assert.ok(!html.includes('— applies immediately'), 'redundant On/Off copy gone');
-  assert.ok(!html.includes('Does not affect Stage in App'), 'helper copy gone');
-  assert.ok(!html.includes('discard unsaved threshold changes'), 'helper copy gone');
+  assert.ok(!html.includes('drop-enable-row'), 'checkbox row removed');
+  assert.ok(!html.includes('preview-hint'), 'preview helper removed');
+  assert.ok(!html.includes('staging-hint'), 'staging helper removed');
+  assert.ok(!html.includes('Stage in App</button>'), 'long button text gone');
 });
 
 test('popup.js has no dynamic enabled-state hint', () => {
   const js = read('popup.js');
   assert.ok(!js.includes('refreshDropHint'), 'refreshDropHint removed');
   assert.ok(!js.includes('drop-enabled-hint'), 'hint element reference removed');
-  assert.ok(js.includes('chrome.storage.local.set({ rcfDropEnabled'), 'immediate write kept');
 });
 
 test('popup.css declares dark scheme, reduced motion and scoped field fixes', () => {
@@ -552,4 +555,47 @@ test('non-ascending bundled file is rejected like a failure', async () => {
   await flush();
   assert.strictEqual(storageData.rcfDropCfg, null);
   assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
+});
+
+test('preview badge hides in settings and restores on exit', async () => {
+  const { els } = loadPopup();
+  await flush();
+  assert.strictEqual(els['count-badge'].style.display, 'inline');
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  assert.strictEqual(els['count-badge'].style.display, 'none');
+  els['btn-close-settings'].click();
+  assert.strictEqual(els['count-badge'].style.display, 'inline');
+});
+
+test('late export reply while settings is open never reveals the badge', async () => {
+  const { els, deferred } = loadPopup({ deferSendMessage: true });
+  await flush();
+  assert.ok(deferred.sendMsgCb, 'export request was deferred');
+  els['btn-settings'].click();
+  await flush();
+  deferred.sendMsgCb({ ids: [5, 6], filters: null });
+  await flush();
+  assert.strictEqual(els['count-badge'].style.display, 'none');
+  assert.strictEqual(els['count-badge'].textContent, 'Preview: 2');
+  els['btn-close-settings'].click();
+  assert.strictEqual(els['count-badge'].style.display, 'inline');
+});
+
+test('discard-cancel keeps settings open and badge hidden', async () => {
+  const { els } = loadPopup({
+    confirm: (() => { const q = [false, true]; return () => q.length ? q.shift() : true; })(),
+  });
+  await flush();
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  els['set-tiers'].value = '999';
+  (els['settings-view'].listeners.input || []).forEach((f) => f({ target: els['set-tiers'] }));
+  els['btn-close-settings'].click();
+  assert.strictEqual(els['settings-view'].style.display, 'block');
+  assert.strictEqual(els['count-badge'].style.display, 'none');
+  els['btn-close-settings'].click();
+  assert.strictEqual(els['count-badge'].style.display, 'inline');
 });

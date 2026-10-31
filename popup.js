@@ -58,7 +58,7 @@ function setResults(ids, filters) {
   lastFilters = filters || null;
 
   if (!ids || ids.length === 0) {
-    setStatus('error', 'No items matched the current filters.');
+    setStatus('error', 'No matching items.');
     outputEl.value = '';
     countBadge.style.display = 'none';
     btnCopy.disabled = true;
@@ -69,8 +69,8 @@ function setResults(ids, filters) {
 
   renderOutput();
   countBadge.textContent = 'Preview: ' + ids.length;
-  countBadge.style.display = 'inline';
-  setStatus('ready', ids.length + ' item ID' + (ids.length !== 1 ? 's' : '') + ' ready to export.');
+  countBadge.style.display = settingsView.style.display === 'none' ? 'inline' : 'none';
+  setStatus('ready', ids.length + ' ID' + (ids.length !== 1 ? 's' : '') + ' ready.');
   btnCopy.disabled = false;
   btnDownload.disabled = false;
   btnAppExport.disabled = false;
@@ -78,7 +78,7 @@ function setResults(ids, filters) {
 
 // --- fetch from content script ---
 async function doExport() {
-  setStatus('loading', 'Fetching filtered items…');
+  setStatus('loading', 'Loading items...');
   outputEl.value = '';
   countBadge.style.display = 'none';
   btnCopy.disabled = true;
@@ -94,23 +94,23 @@ async function doExport() {
 
   const tab = tabs[0];
   if (!tab) {
-    setStatus('error', 'Could not find active tab.');
+    setStatus('error', 'No active tab.');
     return;
   }
 
   if (tab.url && !tab.url.includes('rolimons.com/catalog')) {
-    setStatus('error', 'Navigate to rolimons.com/catalog first.');
+    setStatus('error', 'Open Rolimons Catalog.');
     return;
   }
 
   chrome.tabs.sendMessage(tab.id, { type: 'RCF_EXPORT_REQUEST' }, (response) => {
     if (chrome.runtime.lastError) {
-      setStatus('error', 'Extension not ready — reload the catalog page.');
+      setStatus('error', 'Extension not ready. Reload Catalog.');
       return;
     }
 
     if (!response || !Array.isArray(response.ids)) {
-      setStatus('error', 'Unexpected response from page.');
+      setStatus('error', 'Invalid page response.');
       return;
     }
 
@@ -124,31 +124,25 @@ async function doExport() {
 // (the App's Deals tab then Load/Unload/Load-filters from there).
 btnAppExport.addEventListener('click', () => {
   if (!rawIds.length) return;
-  const prev = btnAppExport.textContent;
   btnAppExport.disabled = true;
-  setStatus('loading', 'Staging IDs…');
+  setStatus('loading', 'Staging...');
   try {
     chrome.runtime.sendNativeMessage('rolimons_sync',
       { snipe_item_ids: rawIds.map(Number), filters: lastFilters }, (response) => {
         btnAppExport.disabled = false;
         if (chrome.runtime.lastError) {
-          setStatus('error',
-            "Chrome couldn't communicate with the export host. If it isn't installed, " +
-            'run install_host.bat in the Rolimons Extension folder with this extension\'s ID, ' +
-            'then restart Chrome and reload the extension. If already installed, check its ' +
-            'registration and launcher.');
+          setStatus('error', 'Host communication failed. Check host setup.');
           return;
         }
         if (response && response.ok) {
-          setStatus('ready', response.count + ' IDs staged — not applied. ' +
-            'Open Rolimons App → Deals → Extension → Load.');
+          setStatus('ready', response.count + ' IDs staged; not applied.');
         } else {
-          setStatus('error', 'App sync failed: ' + ((response && response.error) || 'unknown error'));
+          setStatus('error', 'Stage failed: ' + ((response && response.error) || 'unknown error'));
         }
       });
   } catch (e) {
     btnAppExport.disabled = false;
-    setStatus('error', 'App sync failed: ' + e);
+    setStatus('error', 'Stage failed: ' + e);
   }
 });
 
@@ -250,33 +244,9 @@ function loadDropCfg(cb) {
   });
 }
 
-const dropEnabledEl   = document.getElementById('set-drop-enabled');
 const settingsStatus  = document.getElementById('settings-status');
 
-// The toggle applies instantly (it is not part of the Save/discard form).
-dropEnabledEl.addEventListener('change', () => {
-  const on = dropEnabledEl.checked;
-  if (!on) {
-    chrome.storage.local.set({ rcfDropEnabled: false });
-    return;
-  }
-  // Content.js refuses to enable with no tiers — refuse here too so the
-  // stored flag can never disagree with what the page will actually do.
-  loadDropCfg((cfg) => {
-    if (!cfg.tiers || !cfg.tiers.length) {
-      dropEnabledEl.checked = false;
-      settingsStatus.textContent = 'Enter ascending value tiers, Save thresholds, then enable.';
-      settingsStatus.style.color = '#ea868f';
-      return;
-    }
-    chrome.storage.local.set({ rcfDropEnabled: true });
-  });
-});
-
 function fillSettingsForm() {
-  chrome.storage.local.get('rcfDropEnabled', (res) => {
-    dropEnabledEl.checked = !!(res && res.rcfDropEnabled);
-  });
   loadDropCfg((cfg) => {
     document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
     (cfg.price_ranges || []).slice(0, 3).forEach((r, i) => {
@@ -330,15 +300,14 @@ document.getElementById('btn-settings').addEventListener('click', () => {
 function openSettings() {
   mainView.style.display = 'none';
   settingsView.style.display = 'block';
+  countBadge.style.display = 'none';
   btnSettings.setAttribute('aria-expanded', 'true');
   settingsDirty = false;
   fillSettingsForm();
 }
 
 // Leaving the form must never silently discard typed values.
-settingsView.addEventListener('input', (e) => {
-  // The Enabled checkbox saves itself on change — not a discardable field.
-  if (e.target === dropEnabledEl) return;
+settingsView.addEventListener('input', () => {
   settingsDirty = true;
 });
 
@@ -347,6 +316,7 @@ function leaveSettings() {
   settingsDirty = false;
   settingsView.style.display = 'none';
   mainView.style.display = 'block';
+  countBadge.style.display = rawIds.length > 0 ? 'inline' : 'none';
   btnSettings.setAttribute('aria-expanded', 'false');
 }
 

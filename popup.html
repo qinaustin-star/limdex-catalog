@@ -18,7 +18,7 @@
   <div class="body" id="main-view">
     <div id="status" class="status" role="status" aria-live="polite">
       <div class="dot"></div>
-      <span id="status-text">Open the catalog page to export</span>
+      <span id="status-text">Open Rolimons Catalog.</span>
     </div>
 
     <div class="divider-section">
@@ -37,20 +37,12 @@
     <div class="actions">
       <button id="btn-copy" disabled>Copy</button>
       <button id="btn-download" disabled>Download</button>
-      <button id="btn-app-export" disabled title="Stage these IDs for manual loading in Rolimons App">Stage in App</button>
+      <button id="btn-app-export" disabled title="Stage in Rolimons App" aria-label="Stage in Rolimons App">Stage</button>
     </div>
-    <span class="hint" id="preview-hint" hidden style="display:none">Preview from the catalog when this popup opened — reopen it to refresh. Review active filters and saved setups on the catalog before sending.</span>
-    <span class="hint" id="staging-hint" hidden style="display:none">Stage in App stores the IDs for manual loading in Rolimons App → Deals → Extension → Load. The app can be closed while staging.</span>
   </div>
 
   <div class="body" id="settings-view" style="display:none">
     <h2 class="view-title">Drop Detection</h2>
-
-    <div class="drop-enable-row">
-      <input type="checkbox" id="set-drop-enabled">
-      <label for="set-drop-enabled">Enabled</label>
-    </div>
-
 
     <label class="divider-label" for="set-tiers" style="margin-top:6px">Previous value tiers</label>
     <textarea id="set-tiers" rows="3" aria-describedby="hint-tiers" placeholder="e.g. 100, 500, 1000, 5000"></textarea>
