@@ -201,25 +201,13 @@ function loadDropCfg(cb) {
 }
 
 const dropEnabledEl   = document.getElementById('set-drop-enabled');
-const dropEnabledHint = document.getElementById('drop-enabled-hint');
 const settingsStatus  = document.getElementById('settings-status');
-
-// Is a catalog tab actually open right now? Decides whether the toggle's
-// effect text says "active" or "applies next time you open it".
-function refreshDropHint() {
-  chrome.tabs.query({ url: '*://www.rolimons.com/catalog*' }, (tabs) => {
-    const open = tabs && tabs.length > 0;
-    dropEnabledHint.textContent = dropEnabledEl.checked
-      ? (open ? 'On — active on the catalog page.' : 'On — applies when you open the catalog.')
-      : 'Off.';
-  });
-}
 
 // The toggle applies instantly (it is not part of the Save/discard form).
 dropEnabledEl.addEventListener('change', () => {
   const on = dropEnabledEl.checked;
   if (!on) {
-    chrome.storage.local.set({ rcfDropEnabled: false }, refreshDropHint);
+    chrome.storage.local.set({ rcfDropEnabled: false });
     return;
   }
   // Content.js refuses to enable with no tiers — refuse here too so the
@@ -231,14 +219,13 @@ dropEnabledEl.addEventListener('change', () => {
       settingsStatus.style.color = '#ea868f';
       return;
     }
-    chrome.storage.local.set({ rcfDropEnabled: true }, refreshDropHint);
+    chrome.storage.local.set({ rcfDropEnabled: true });
   });
 });
 
 function fillSettingsForm() {
   chrome.storage.local.get('rcfDropEnabled', (res) => {
     dropEnabledEl.checked = !!(res && res.rcfDropEnabled);
-    refreshDropHint();
   });
   loadDropCfg((cfg) => {
     document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
@@ -255,7 +242,7 @@ function fillSettingsForm() {
 function saveSettingsForm() {
   const status = document.getElementById('settings-status');
   const tiers = document.getElementById('set-tiers').value
-    .split(',').map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0);
+    .split(/[,\r\n]+/).map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0);
   for (let i = 1; i < tiers.length; i++) {
     if (tiers[i] <= tiers[i - 1]) {
       status.textContent = 'Tiers must be strictly ascending (e.g. 100, 500, 1000).';

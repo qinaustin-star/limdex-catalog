@@ -253,7 +253,6 @@ configsWrapper.innerHTML = `
     <span class="caret"></span>
   </button>
   <div class="dropdown-menu rounded-0" style="min-width: 280px;" role="menu" aria-labelledby="config-dropdown-text" id="config-dropdown-menu">
-    <div class="px-2 py-1 small" style="color: #adadad; white-space: normal;">Load applies the stored setup and reloads the page. Saving with an existing name replaces it.</div>
     <div id="configs-list-container"></div>
     <div class="dropdown-divider"></div>
     <div class="dropdown-item px-2 d-flex" onclick="event.stopPropagation();">
@@ -271,16 +270,17 @@ const dropWrapper = document.createElement('div');
 dropWrapper.className = 'mr-3 w-100';
 dropWrapper.id = 'custom-drop-wrapper';
 dropWrapper.innerHTML =
-  '<button class="btn btn-primary rounded-0 w-100 px-1" id="drop-detection-toggle" title="Hides items that drop detection would remove (price/RAP below the previous value tier)" aria-pressed="false">Hide Drop Candidates: Off</button>';
+  '<button class="btn btn-primary rounded-0 w-100 px-1" id="drop-detection-toggle" aria-pressed="false" title="Hides items that drop detection would remove (price/RAP below the previous value tier)">Drop Detection</button>';
 configsWrapper.insertAdjacentElement('afterend', dropWrapper);
 
 const dropToggleBtn = document.getElementById('drop-detection-toggle');
 
+// Presentation-only: bootstrap classes + aria-pressed. The visible label
+// stays the constant "Drop Detection" in both states.
 function renderDropToggle(on) {
   dropToggleBtn.classList.toggle('btn-primary', !on);
   dropToggleBtn.classList.toggle('btn-secondary', on);
-  dropToggleBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  dropToggleBtn.textContent = 'Hide Drop Candidates: ' + (on ? 'On' : 'Off');
+  dropToggleBtn.setAttribute('aria-pressed', String(on));
 }
 
 // One place that actually applies the state - used by the on-page click,
@@ -288,7 +288,7 @@ function renderDropToggle(on) {
 // Returns false when enabling is refused (no tiers configured).
 function setDropEnabled(enabling, quiet) {
   if (enabling && !loadDropCfg().tiers.length) {
-    if (!quiet) alert('Enter ascending value tiers, Save thresholds, then enable.');
+    if (!quiet) alert('Set your value tiers in the extension popup settings (gear) first.');
     return false;
   }
   renderDropToggle(enabling);
@@ -355,16 +355,6 @@ hoverLockStyle.textContent =
   ' !important; border-color: ' + restingStyle.borderColor + ' !important; }';
 document.head.appendChild(hoverLockStyle);
 
-const focusRingStyle = document.createElement('style');
-focusRingStyle.textContent =
-  '#drop-detection-toggle:focus-visible, #config-dropdown-btn:focus-visible, ' +
-  '#new-config-name:focus-visible, #new-config-btn:focus-visible, ' +
-  '#clear-all-filters-btn:focus-visible, #delete-mode-toggle:focus-visible, ' +
-  '#filter-button-custom-clear-all:focus-visible, #filter-button-custom-pane-close:focus-visible, ' +
-  '#custom-filters input:focus-visible, .config-item button:focus-visible ' +
-  '{ outline: 2px solid #6ea8fe; outline-offset: 1px; }';
-document.head.appendChild(focusRingStyle);
-
 deleteToggleBtn.addEventListener('click', (e) => {
   e.preventDefault();
   e.stopPropagation();
@@ -416,27 +406,22 @@ function renderConfigs() {
   const configs = loadConfigs();
   for (const [name, state] of Object.entries(configs)) {
     const item = document.createElement('div');
-    item.className = 'dropdown-item config-item px-2 py-1';
+    item.className = 'dropdown-item config-item d-flex justify-content-between align-items-center px-2 py-1';
     item.style.cursor = 'default';
-    item.style.whiteSpace = 'normal';
     const label = document.createElement('span');
-    label.className = 'd-block';
-    label.style.wordBreak = 'break-word';
+    label.className = 'text-truncate mr-2';
+    label.style.maxWidth = '120px';
     label.title = name;
     label.textContent = name;
     const btns = document.createElement('div');
-    btns.className = 'd-flex mt-1';
-    for (const [action, cls, text, aria] of [
-      ['load',   'btn-success', 'Load Setup',           'Load Setup: '],
-      ['save',   'btn-warning', 'Replace with Current', 'Replace with Current: '],
-      ['delete', 'btn-danger',  'Delete',               'Delete '],
-    ]) {
+    btns.className = 'd-flex';
+    for (const [action, cls, text, aria] of [['load', 'btn-success', 'Load', 'Load'], ['save', 'btn-warning', 'Save', 'Save'], ['delete', 'btn-danger', 'X', 'Delete']]) {
       const b = document.createElement('button');
       b.className = 'btn btn-sm ' + cls + ' py-0 px-1' + (action === 'delete' ? '' : ' mr-1');
       b.dataset.action = action;
       b.dataset.name = name;
+      b.setAttribute('aria-label', aria + ': ' + name);
       b.textContent = text;
-      b.setAttribute('aria-label', aria + name);
       btns.appendChild(b);
     }
     item.appendChild(label);
@@ -480,7 +465,7 @@ function setupConfigListeners() {
         renderConfigs();
         console.log(DEBUG_PREFIX, 'Config saved');
         btn.textContent = 'Saved!';
-        setTimeout(() => btn.textContent = 'Replace with Current', 1000);
+        setTimeout(() => btn.textContent = 'Save', 1000);
       } else if (action === 'load') {
         const state = configs[name];
         if (state) {
@@ -668,60 +653,60 @@ document.addEventListener('click', (e) => {
           </div>
           <div data-toggle="tooltip" title="Close">
             <button type="button" data-toggle="collapse" data-target="#custom-filters" aria-expanded="true" aria-controls="custom-filters" aria-label="Close" class="filter-pane-top-button btn btn-primary" id="filter-button-custom-pane-close">
-              <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="1.25em" height="1.25em" style="vertical-align: -0.125em;-ms-transform: rotate(360deg); -webkit-transform: rotate(360deg); transform: rotate(360deg);" preserveAspectRatio="xMidYMid meet" viewBox="0 0 24 24"><path d="M10.657 12.071L5 6.414L6.414 5l5.657 5.657L17.728 5l1.414 1.414l-5.657 5.657l5.657 5.657l-1.414 1.414l-5.657-5.657l-5.657 5.657L5 17.728z" fill="#fff" fill-rule="evenodd"></path></svg>
-            </button>
+                <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="1.25em" height="1.25em" style="vertical-align: -0.125em;-ms-transform: rotate(360deg); -webkit-transform: rotate(360deg); transform: rotate(360deg);" preserveAspectRatio="xMidYMid meet" viewBox="0 0 24 24"><path d="M10.657 12.071L5 6.414L6.414 5l5.657 5.657L17.728 5l1.414 1.414l-5.657 5.657l5.657 5.657l-1.414 1.414l-5.657-5.657l-5.657 5.657L5 17.728z" fill="#fff" fill-rule="evenodd"></path></svg>
+               </button>
           </div>
         </div>
       </div>
       <div class="d-flex flex-wrap" style="background-color: #30363c; padding-top: 8px;">
         <div class="filter-range-pair">
           <div>
-            <label class="stat-textbox-title-small" for="filter-price-premium-min" style="display: block;">Min Upmark %</label>
-            <input class="filter-text-box form-control" id="filter-price-premium-min" type="number" data-field="min">
+            <div class="stat-textbox-title-small" id="filter-price-premium-min-label">Min Upmark %</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-price-premium-min-label" id="filter-price-premium-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <label class="stat-textbox-title-small" for="filter-price-premium-max" style="display: block;">Max Upmark %</label>
-            <input class="filter-text-box form-control" id="filter-price-premium-max" type="number" data-field="max">
+            <div class="stat-textbox-title-small" id="filter-price-premium-max-label">Max Upmark %</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-price-premium-max-label" id="filter-price-premium-max" type="number" data-field="max">
           </div>
         </div>
         <div class="filter-range-pair">
           <div>
-            <label class="stat-textbox-title-small" for="filter-copies-min" style="display: block;">Min Total Copies</label>
-            <input class="filter-text-box form-control" id="filter-copies-min" type="number" data-field="min">
+            <div class="stat-textbox-title-small" id="filter-copies-min-label">Min Total Copies</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-copies-min-label" id="filter-copies-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <label class="stat-textbox-title-small" for="filter-copies-max" style="display: block;">Max Total Copies</label>
-            <input class="filter-text-box form-control" id="filter-copies-max" type="number" data-field="max">
+            <div class="stat-textbox-title-small" id="filter-copies-max-label">Max Total Copies</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-copies-max-label" id="filter-copies-max" type="number" data-field="max">
           </div>
         </div>
         <div class="filter-range-pair">
           <div>
-            <label class="stat-textbox-title-small" for="filter-hoarded-min" style="display: block;">Min Hoarded %</label>
-            <input class="filter-text-box form-control" id="filter-hoarded-min" type="number" data-field="min">
+            <div class="stat-textbox-title-small" id="filter-hoarded-min-label">Min Hoarded %</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-hoarded-min-label" id="filter-hoarded-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <label class="stat-textbox-title-small" for="filter-hoarded-max" style="display: block;">Max Hoarded %</label>
-            <input class="filter-text-box form-control" id="filter-hoarded-max" type="number" data-field="max">
+            <div class="stat-textbox-title-small" id="filter-hoarded-max-label">Max Hoarded %</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-hoarded-max-label" id="filter-hoarded-max" type="number" data-field="max">
           </div>
         </div>
         <div class="filter-range-pair">
           <div>
-            <label class="stat-textbox-title-small" for="filter-sellers-min" style="display: block;">Min Sellers</label>
-            <input class="filter-text-box form-control" id="filter-sellers-min" type="number" data-field="min">
+            <div class="stat-textbox-title-small" id="filter-sellers-min-label">Min Sellers</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-sellers-min-label" id="filter-sellers-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <label class="stat-textbox-title-small" for="filter-sellers-max" style="display: block;">Max Sellers</label>
-            <input class="filter-text-box form-control" id="filter-sellers-max" type="number" data-field="max">
+            <div class="stat-textbox-title-small" id="filter-sellers-max-label">Max Sellers</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-sellers-max-label" id="filter-sellers-max" type="number" data-field="max">
           </div>
         </div>
         <div class="filter-range-pair">
           <div>
-            <label class="stat-textbox-title-small" for="filter-owners-min" style="display: block;">Min Owners</label>
-            <input class="filter-text-box form-control" id="filter-owners-min" type="number" data-field="min">
+            <div class="stat-textbox-title-small" id="filter-owners-min-label">Min Owners</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-owners-min-label" id="filter-owners-min" type="number" data-field="min">
           </div>
           <div style="margin-left: 6px;">
-            <label class="stat-textbox-title-small" for="filter-owners-max" style="display: block;">Max Owners</label>
-            <input class="filter-text-box form-control" id="filter-owners-max" type="number" data-field="max">
+            <div class="stat-textbox-title-small" id="filter-owners-max-label">Max Owners</div>
+            <input class="filter-text-box form-control" aria-labelledby="filter-owners-max-label" id="filter-owners-max" type="number" data-field="max">
           </div>
         </div>
       </div>

@@ -146,7 +146,7 @@ test('native transport failure keeps preview and gives conditional recovery copy
   assert.strictEqual(els['btn-download'].disabled, false);
 });
 
-test('multiline tiers field keeps the same comma parser', async () => {
+test('tiers field accepts comma- and newline-separated values', async () => {
   const { els, storageData } = loadPopup({
     storage: { rcfDropCfg: { tiers: [100, 500], price_ranges: [], whitelist: [], max_value_threshold: 100000 } },
   });
@@ -155,6 +155,9 @@ test('multiline tiers field keeps the same comma parser', async () => {
   els['btn-settings'].click();
   assert.strictEqual(els['set-tiers'].value, '100, 500');
   els['set-tiers'].value = '100,\n500, 1000';
+  (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
+  assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500,1000');
+  els['set-tiers'].value = '100\r\n500\n1000';
   (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
   assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500,1000');
 });
@@ -170,27 +173,31 @@ test('enabling with no saved tiers refuses with the approved message', async () 
   assert.notStrictEqual(storageData.rcfDropEnabled, true);
 });
 
-test('popup.html carries the approved labels, grouping and help', () => {
+test('popup.html carries the approved labels and grouping without helper copy', () => {
   const html = read('popup.html');
   for (const s of [
     'aria-label="ID preview"',
-    'Copy / download separator',
-    'Does not affect Stage in App. Blank custom separator uses a new line.',
     'Stage in App',
     'Stage these IDs for manual loading in Rolimons App',
     'Preview: 0',
-    'reopen it to refresh',
-    'The app can be closed while staging.',
-    'Thresholds — Save to apply',
     '<textarea id="set-tiers" rows="3"',
-    '— applies immediately',
-    'excluded from catalog results and exports',
     'Save Thresholds',
     'Back to Export',
-    'discard unsaved threshold changes',
+    '>Enabled</label>',
   ]) assert.ok(html.includes(s), 'popup.html contains: ' + s);
   assert.ok(!html.includes('>App Export<'), 'old App Export label gone');
   assert.ok(!html.includes('id="set-tiers" aria-describedby="hint-tiers" placeholder'), 'old single-line input gone');
+  assert.ok(!html.includes('drop-enabled-hint'), 'dynamic On/Off hint span removed');
+  assert.ok(!html.includes('— applies immediately'), 'redundant On/Off copy gone');
+  assert.ok(!html.includes('Does not affect Stage in App'), 'helper copy gone');
+  assert.ok(!html.includes('discard unsaved threshold changes'), 'helper copy gone');
+});
+
+test('popup.js has no dynamic enabled-state hint', () => {
+  const js = read('popup.js');
+  assert.ok(!js.includes('refreshDropHint'), 'refreshDropHint removed');
+  assert.ok(!js.includes('drop-enabled-hint'), 'hint element reference removed');
+  assert.ok(js.includes('chrome.storage.local.set({ rcfDropEnabled'), 'immediate write kept');
 });
 
 test('popup.css declares dark scheme, reduced motion and scoped field fixes', () => {
@@ -200,6 +207,8 @@ test('popup.css declares dark scheme, reduced motion and scoped field fixes', ()
   assert.ok(css.includes('#settings-view textarea'));
   assert.ok(/\.range-row input\s*\{[^}]*min-width:\s*0/.test(css));
   assert.ok(/\.range-head span\s*\{[^}]*min-width:\s*0/.test(css));
+  assert.ok(/#settings-view \.actions\s*\{[^}]*margin-top:\s*12px/.test(css),
+    'actions row separated from whitelist input');
 });
 
 function loadContentDropSlice(storageSeed) {
@@ -212,7 +221,7 @@ function loadContentDropSlice(storageSeed) {
     '// Click handler for item cells');
   const dropBtn = makeEl('drop-detection-toggle');
   dropBtn._classes.add('btn-primary');
-  dropBtn.textContent = 'Hide Drop Candidates: Off';
+  dropBtn.textContent = 'Drop Detection';
   dropBtn._attrs['aria-pressed'] = 'false';
   const els = { 'drop-detection-toggle': dropBtn };
   const posted = [], alerts = [], windowListeners = {};
@@ -247,7 +256,7 @@ test('drop toggle restores On presentation with aria-pressed', () => {
   const { dropBtn, localStorage } = loadContentDropSlice({
     rcf_drop_enabled: 'true', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
   });
-  assert.strictEqual(dropBtn.textContent, 'Hide Drop Candidates: On');
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
   assert.strictEqual(dropBtn._attrs['aria-pressed'], 'true');
   assert.ok(dropBtn._classes.has('btn-secondary'));
 });
@@ -256,9 +265,9 @@ test('drop toggle click flips to On and announces state', () => {
   const { dropBtn, posted, localStorage } = loadContentDropSlice({
     rcf_drop_enabled: 'false', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
   });
-  assert.strictEqual(dropBtn.textContent, 'Hide Drop Candidates: Off');
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
   dropBtn.click();
-  assert.strictEqual(dropBtn.textContent, 'Hide Drop Candidates: On');
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
   assert.strictEqual(dropBtn._attrs['aria-pressed'], 'true');
   assert.strictEqual(localStorage.getItem('rcf_drop_enabled'), 'true');
   assert.ok(posted.some((m) => m.type === 'RCF_DROP_STATE' && m.enabled === true));
@@ -269,8 +278,8 @@ test('drop toggle refuses to enable without saved tiers', () => {
     rcf_drop_enabled: 'false', rcf_drop_cfg: JSON.stringify({ tiers: [] }),
   });
   dropBtn.click();
-  assert.strictEqual(alerts[0], 'Enter ascending value tiers, Save thresholds, then enable.');
-  assert.strictEqual(dropBtn.textContent, 'Hide Drop Candidates: Off');
+  assert.strictEqual(alerts[0], 'Set your value tiers in the extension popup settings (gear) first.');
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
   assert.strictEqual(dropBtn._attrs['aria-pressed'], 'false');
   assert.ok(!posted.some((m) => m.enabled === true));
 });
@@ -281,7 +290,7 @@ test('bridge-driven drop state update flips presentation', () => {
   });
   const handler = windowListeners.message[0];
   handler({ source: win, data: { type: 'RCF_DROP_STATE', from: 'bridge', enabled: true } });
-  assert.strictEqual(dropBtn.textContent, 'Hide Drop Candidates: On');
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
   assert.strictEqual(dropBtn._attrs['aria-pressed'], 'true');
 });
 
@@ -289,10 +298,10 @@ test('global filter reset returns drop toggle to Off presentation', () => {
   const { dropBtn, els, localStorage } = loadContentDropSlice({
     rcf_drop_enabled: 'true', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
   });
-  assert.strictEqual(dropBtn.textContent, 'Hide Drop Candidates: On');
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
   (els['clear-all-filters-btn'].listeners.click || []).forEach((f) =>
     f({ target: els['clear-all-filters-btn'], preventDefault() {}, stopPropagation() {} }));
-  assert.strictEqual(dropBtn.textContent, 'Hide Drop Candidates: Off');
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
   assert.strictEqual(dropBtn._attrs['aria-pressed'], 'false');
   assert.ok(dropBtn._classes.has('btn-primary'));
   assert.strictEqual(localStorage.getItem('rcf_drop_enabled'), 'false');
@@ -320,18 +329,18 @@ test('saved setup rows label actions, wrap long names and stay text-safe', () =>
   const btns = item.children[1];
   assert.strictEqual(label.textContent, badName);
   assert.ok(!label.innerHTML, 'name never written as HTML');
-  assert.ok(!label.className.includes('text-truncate'), 'long names wrap, not truncate');
-  assert.notStrictEqual(label.style.maxWidth, '120px');
-  assert.strictEqual(btns.children[0].textContent, 'Load Setup');
-  assert.strictEqual(btns.children[1].textContent, 'Replace with Current');
-  assert.strictEqual(btns.children[2].textContent, 'Delete');
-  assert.strictEqual(btns.children[0]._attrs['aria-label'], 'Load Setup: ' + badName);
-  assert.strictEqual(btns.children[1]._attrs['aria-label'], 'Replace with Current: ' + badName);
-  assert.strictEqual(btns.children[2]._attrs['aria-label'], 'Delete ' + badName);
+  assert.ok(label.className.includes('text-truncate'), 'compact truncated name');
+  assert.strictEqual(label.style.maxWidth, '120px');
+  assert.strictEqual(btns.children[0].textContent, 'Load');
+  assert.strictEqual(btns.children[1].textContent, 'Save');
+  assert.strictEqual(btns.children[2].textContent, 'X');
+  assert.strictEqual(btns.children[0]._attrs['aria-label'], 'Load: ' + badName);
+  assert.strictEqual(btns.children[1]._attrs['aria-label'], 'Save: ' + badName);
+  assert.strictEqual(btns.children[2]._attrs['aria-label'], 'Delete: ' + badName);
   assert.strictEqual(btns.children[0].dataset.name, badName);
 });
 
-test('EU-15: labeled inputs, native named buttons, collapse target, focus ring', () => {
+test('EU-15: captioned inputs, native named buttons, collapse target, no custom focus ring', () => {
   const src = read('content.js');
   for (const id of [
     'filter-price-premium-min', 'filter-price-premium-max',
@@ -341,8 +350,11 @@ test('EU-15: labeled inputs, native named buttons, collapse target, focus ring',
     'filter-owners-min', 'filter-owners-max',
   ]) {
     assert.ok(
-      new RegExp('<label[^>]*for="' + id + '"[^>]*>[^<]+</label>').test(src),
-      'visible label for ' + id);
+      new RegExp('<div class="stat-textbox-title-small" id="' + id + '-label">').test(src),
+      'caption id for ' + id);
+    assert.ok(
+      new RegExp('aria-labelledby="' + id + '-label" id="' + id + '"').test(src),
+      'aria-labelledby for ' + id);
   }
   for (const id of ['clear-all-filters-btn', 'delete-mode-toggle',
                     'filter-button-custom-clear-all', 'filter-button-custom-pane-close']) {
@@ -355,14 +367,8 @@ test('EU-15: labeled inputs, native named buttons, collapse target, focus ring',
   assert.ok(/id="filter-button-custom-clear-all" aria-label="Clear custom filters"/.test(src));
   assert.ok(/aria-label="Close"[^>]*id="filter-button-custom-pane-close"/.test(src));
   assert.ok(/data-toggle="collapse" data-target="#custom-filters"[^>]*id="filter-button-custom-pane-close"/.test(src));
-  for (const sel of [
-    '#drop-detection-toggle:focus-visible', '#config-dropdown-btn:focus-visible',
-    '#clear-all-filters-btn:focus-visible', '#delete-mode-toggle:focus-visible',
-    '#filter-button-custom-clear-all:focus-visible', '#filter-button-custom-pane-close:focus-visible',
-    '#custom-filters input:focus-visible', '.config-item button:focus-visible',
-  ]) assert.ok(src.includes(sel), 'focus-visible rule for ' + sel);
-  assert.ok(src.includes('outline: 2px solid #6ea8fe'));
-  assert.ok(src.includes('outline-offset: 1px'));
+  assert.ok(!src.includes('focusRingStyle'), 'no injected focus ring');
+  assert.ok(!src.includes(':focus-visible'), 'site focus treatment left to the page');
 });
 
 test('deals controls explain cached catalog use and label the override', () => {
@@ -382,41 +388,15 @@ test('deals controls explain cached catalog use and label the override', () => {
   vm.runInContext(read('deals_uncap.js'), sandbox, { filename: 'deals_uncap.js' });
   assert.strictEqual(container.children.length, 3);
   assert.ok(container.children[0].innerHTML.includes('Catalog Filters'));
-  assert.ok(container.children[0].innerHTML.includes(
-    'last catalog result saved in this browser; revisit Catalog after changing filters'));
-  assert.ok(container.children[1].innerHTML.includes('Show All Matching Deals'));
-  assert.ok(!container.children[1].innerHTML.includes('Unlimited Cells'));
-  assert.ok(container.children[2].innerHTML.includes('Specific IDs — overrides Catalog Filters'));
+  assert.ok(!container.children[0].innerHTML.includes(
+    'last catalog result saved in this browser'), 'cached-catalog explainer removed');
+  assert.ok(container.children[1].innerHTML.includes('Unlimited Cells'));
+  assert.ok(container.children[2].innerHTML.includes('Specific Item IDs'));
   assert.ok(container.children[2].innerHTML.includes('for="ext-specific-items"'));
 });
 
-test('profile tab gets adjacent cache help wired by aria-describedby', async () => {
-  const navParent = makeEl('nav-parent');
-  const navList = makeEl('nav-list');
-  navList.parentNode = navParent;
-  navList.nextSibling = null;
-  const limitedsItem = makeEl('limiteds-inventory-nav-item');
-  const ugcItem = makeEl('ugc-inventory-nav-item');
-  ugcItem.parentNode = navList;
-  const document = {
-    getElementById: (id) => ({ 'limiteds-inventory-nav-item': limitedsItem, 'ugc-inventory-nav-item': ugcItem }[id] || null),
-    querySelector: () => ({ getAttribute: () => 'border-radius: 20px;' }),
-    querySelectorAll: () => [],
-    createElement: () => makeEl(),
-    addEventListener() {},
-  };
-  const win = { mixer_asset_list: [] };
-  const sandbox = {
-    window: win, document, localStorage: makeLocalStorage(), console,
-    setTimeout, setInterval: (fn) => setTimeout(fn, 0), clearInterval() {},
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(read('profile.js'), sandbox, { filename: 'profile.js' });
-  await flush();
-  const help = navParent.children.find((c) => c.id === 'catalog-limiteds-help');
-  assert.ok(help, 'help paragraph inserted adjacent to nav');
-  assert.ok(help.textContent.includes("player's limiteds"), help.textContent);
-  assert.ok(help.textContent.includes('last catalog result'), help.textContent);
-  const li = navList.children[0];
-  assert.strictEqual(li.children[0]._attrs['aria-describedby'], 'catalog-limiteds-help');
+test('profile tab has no injected cache-help paragraph', () => {
+  const src = read('profile.js');
+  assert.ok(!src.includes('catalog-limiteds-help'), 'help paragraph removed');
+  assert.ok(!src.includes('aria-describedby'), 'no injected describedby');
 });

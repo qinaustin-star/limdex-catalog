@@ -214,6 +214,7 @@ textarea:focus-visible {
 }
 
 /* --- settings view --- */
+#settings-view .actions { margin-top: 12px; }
 #settings-view input[type="text"],
 #settings-view input[type="number"],
 #settings-view textarea {

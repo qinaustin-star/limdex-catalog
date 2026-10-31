@@ -129,7 +129,6 @@
           <input id="ext-cat-on" type="radio" name="ext-cat-opts">On
         </label>
       </div>
-      <div class="small" style="color: #adadad; margin-top: 4px;">Uses the last catalog result saved in this browser; revisit Catalog after changing filters.</div>
     `;
     container.appendChild(catalogFiltersWrapper);
 
@@ -145,7 +144,7 @@
     // 2. Unlimited Cells Toggle
     const unlimitedCellsWrapper = document.createElement('div');
     unlimitedCellsWrapper.innerHTML = `
-      <label class="d-block" style="margin-bottom: 6px; font-size: 0.95em;">Show All Matching Deals</label>
+      <label class="d-block" style="margin-bottom: 6px; font-size: 0.95em;">Unlimited Cells</label>
       <div class="btn-group btn-group-toggle w-100" id="extension-unlimited-cells-group">
         <label class="btn btn-gray rounded-0 shadow active" id="ext-uncap-off-label">
           <input id="ext-uncap-off" type="radio" name="ext-uncap-opts" checked>Off
@@ -169,7 +168,7 @@
     // 3. Specific Item IDs Textbox
     const specificItemsWrapper = document.createElement('div');
     specificItemsWrapper.innerHTML = `
-      <label class="d-block" for="ext-specific-items" style="margin-bottom: 6px; font-size: 0.95em;">Specific IDs — overrides Catalog Filters</label>
+      <label class="d-block" for="ext-specific-items" style="margin-bottom: 6px; font-size: 0.95em;">Specific Item IDs</label>
       <input type="text" class="form-control rounded-0 shadow-sm border-0" 
              id="ext-specific-items" 
              placeholder="Comma-separated IDs..." 
