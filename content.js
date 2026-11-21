@@ -79,7 +79,7 @@
 
   // --- Extended custom filters (itemtable data not covered by native controls) ---
   // item_details indices (catalog page layout): 7 sellers, 9 owners,
-  // 11 total copies, 12 premium copies.
+  // 11 total copies, 12 deleted copies, 13 premium copies, 14 hoarded copies.
   const EXT_NUMERIC_FILTERS = [
     { id: 'copies',  title: 'Total Copies' },
     { id: 'hoarded', title: 'Hoarded %' },
@@ -91,10 +91,11 @@
     switch (id) {
       case 'copies': return item[11];
       case 'hoarded': {
-        const total = item[11];
-        if (typeof total !== 'number' || total <= 0) return null; // bundles null this out
-        const prem = (typeof item[12] === 'number') ? item[12] : 0;
-        return ((total - prem) / total) * 100;
+        const total = item[11], deleted = item[12], hoarded = item[14];
+        if (![total, deleted, hoarded].every(Number.isFinite)) return null;
+        const available = total - deleted;
+        if (total <= 0 || deleted < 0 || available <= 0 || hoarded < 0 || hoarded > available) return null;
+        return (hoarded / available) * 100;
       }
       case 'sellers': return item[7];
       case 'owners': return item[9];
