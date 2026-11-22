@@ -3,7 +3,7 @@
 const statusEl      = document.getElementById('status');
 const statusText    = document.getElementById('status-text');
 const outputEl      = document.getElementById('output');
-const countBadge    = document.getElementById('count-badge');
+const previewOptions = document.getElementById('preview-options');
 const btnCopy       = document.getElementById('btn-copy');
 const btnDownload   = document.getElementById('btn-download');
 const btnAppExport  = document.getElementById('btn-app-export');
@@ -13,11 +13,14 @@ const settingsView  = document.getElementById('settings-view');
 const mainView      = document.getElementById('main-view');
 
 let settingsDirty = false;
+let settingsSaving = false;
+let settingsVisit = 0;
 
 // --- divider state ---
 let currentPreset = 'newline'; // active preset key
 let rawIds = [];               // last fetched ID array, re-joined on divider change
 let lastFilters = null;        // filter snapshot accompanying the last export
+let exportRequest = 0;
 
 function getDivider() {
   if (currentPreset === 'newline') return '\n';
@@ -34,8 +37,10 @@ function renderOutput() {
 // --- preset buttons ---
 document.querySelectorAll('.preset').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.preset').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
+    document.querySelectorAll('.preset').forEach(b => {
+      b.classList.toggle('active', b === btn);
+      b.setAttribute('aria-pressed', String(b === btn));
+    });
     currentPreset = btn.dataset.value;
     customInput.style.display = currentPreset === 'custom' ? 'block' : 'none';
     renderOutput();
@@ -58,9 +63,9 @@ function setResults(ids, filters) {
   lastFilters = filters || null;
 
   if (!ids || ids.length === 0) {
-    setStatus('error', 'No matching items.');
+    setStatus('', 'No matching items.');
     outputEl.value = '';
-    countBadge.style.display = 'none';
+    outputEl.hidden = previewOptions.hidden = true;
     btnCopy.disabled = true;
     btnDownload.disabled = true;
     btnAppExport.disabled = true;
@@ -68,8 +73,7 @@ function setResults(ids, filters) {
   }
 
   renderOutput();
-  countBadge.textContent = 'Preview: ' + ids.length;
-  countBadge.style.display = settingsView.style.display === 'none' ? 'inline' : 'none';
+  outputEl.hidden = previewOptions.hidden = false;
   setStatus('ready', ids.length + ' ID' + (ids.length !== 1 ? 's' : '') + ' ready.');
   btnCopy.disabled = false;
   btnDownload.disabled = false;
@@ -78,19 +82,24 @@ function setResults(ids, filters) {
 
 // --- fetch from content script ---
 async function doExport() {
+  const request = ++exportRequest;
   setStatus('loading', 'Loading items...');
+  rawIds = [];
+  lastFilters = null;
   outputEl.value = '';
-  countBadge.style.display = 'none';
+  outputEl.hidden = previewOptions.hidden = true;
   btnCopy.disabled = true;
   btnDownload.disabled = true;
+  btnAppExport.disabled = true;
 
   let tabs;
   try {
     tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   } catch {
-    setStatus('error', 'Could not query active tab.');
+    if (request === exportRequest) setStatus('error', 'Could not read active tab.');
     return;
   }
+  if (request !== exportRequest) return;
 
   const tab = tabs[0];
   if (!tab) {
@@ -98,14 +107,19 @@ async function doExport() {
     return;
   }
 
-  if (tab.url && !tab.url.includes('rolimons.com/catalog')) {
-    setStatus('error', 'Open Rolimons Catalog.');
+  if (tab.url && !/^https:\/\/www\.rolimons\.com\/catalog(?:[/?#]|$)/i.test(tab.url)) {
+    setStatus('', 'Open Rolimons Catalog.');
     return;
   }
 
   chrome.tabs.sendMessage(tab.id, { type: 'RCF_EXPORT_REQUEST' }, (response) => {
+    if (request !== exportRequest) return;
     if (chrome.runtime.lastError) {
       setStatus('error', 'Extension not ready. Reload Catalog.');
+      return;
+    }
+    if (response?.error === 'timeout') {
+      setStatus('error', 'Catalog did not respond. Reload Catalog.');
       return;
     }
 
@@ -124,18 +138,20 @@ async function doExport() {
 // (the App's Deals tab then Load/Unload/Load-filters from there).
 btnAppExport.addEventListener('click', () => {
   if (!rawIds.length) return;
+  const request = exportRequest;
   btnAppExport.disabled = true;
   setStatus('loading', 'Staging...');
   try {
     chrome.runtime.sendNativeMessage('rolimons_sync',
       { snipe_item_ids: rawIds.map(Number), filters: lastFilters }, (response) => {
+        if (request !== exportRequest) return;
         btnAppExport.disabled = false;
         if (chrome.runtime.lastError) {
           setStatus('error', 'Host communication failed. Check host setup.');
           return;
         }
         if (response && response.ok) {
-          setStatus('ready', response.count + ' IDs staged; not applied.');
+          setStatus('ready', response.count + (response.count === 1 ? ' ID staged; not applied.' : ' IDs staged; not applied.'));
         } else {
           setStatus('error', 'Stage failed: ' + ((response && response.error) || 'unknown error'));
         }
@@ -149,15 +165,16 @@ btnAppExport.addEventListener('click', () => {
 // --- copy & download ---
 btnCopy.addEventListener('click', async () => {
   if (!outputEl.value) return;
+  let copied = false;
   try {
     await navigator.clipboard.writeText(outputEl.value);
-    const orig = btnCopy.textContent;
-    btnCopy.textContent = 'Copied!';
-    setTimeout(() => { btnCopy.textContent = orig; }, 1500);
+    copied = true;
   } catch {
     outputEl.select();
-    document.execCommand('copy');
+    try { copied = document.execCommand('copy'); } catch {}
   }
+  if (!copied) { setStatus('error', 'Copy failed. Select and copy the IDs.'); return; }
+  setStatus('ready', rawIds.length + (rawIds.length === 1 ? ' ID copied.' : ' IDs copied.'));
 });
 
 btnDownload.addEventListener('click', () => {
@@ -234,7 +251,7 @@ function loadDropCfg(cb) {
     chrome.storage.local.get('rcfDropCfg', (res) => {
       if (dropCfgInitFailed) {
         settingsStatus.textContent = 'Could not load bundled tiers.';
-        settingsStatus.style.color = '#ea868f';
+        settingsStatus.dataset.state = 'error';
       }
       if (chrome.runtime.lastError) { cb(Object.assign({}, DROP_DEFAULTS)); return; }
       const cfg = res && res.rcfDropCfg;
@@ -247,49 +264,69 @@ function loadDropCfg(cb) {
 const settingsStatus  = document.getElementById('settings-status');
 
 function fillSettingsForm() {
+  const visit = settingsVisit;
   loadDropCfg((cfg) => {
+    if (visit !== settingsVisit || settingsDirty) return;
     document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
-    (cfg.price_ranges || []).slice(0, 3).forEach((r, i) => {
-      document.getElementById('set-r' + i + '-low').value = r.low;
-      document.getElementById('set-r' + i + '-high').value = r.high;
-      document.getElementById('set-r' + i + '-tol').value = r.tol;
-    });
+    for (let i = 0; i < 3; i++) {
+      const range = (cfg.price_ranges || [])[i];
+      for (const key of ['low', 'high', 'tol'])
+        document.getElementById('set-r' + i + '-' + key).value = String(range?.[key] ?? '');
+    }
     document.getElementById('set-max-threshold').value = cfg.max_value_threshold;
     document.getElementById('set-whitelist').value = (cfg.whitelist || []).join(', ');
   });
 }
 
-function saveSettingsForm() {
-  const status = document.getElementById('settings-status');
-  const tiers = document.getElementById('set-tiers').value
-    .split(/[,\r\n]+/).map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0);
-  for (let i = 1; i < tiers.length; i++) {
-    if (tiers[i] <= tiers[i - 1]) {
-      status.textContent = 'Tiers must be strictly ascending (e.g. 100, 500, 1000).';
-      status.style.color = '#ea868f';
-      return;
-    }
+function settingsError(message, field) {
+  settingsStatus.textContent = message;
+  settingsStatus.dataset.state = 'error';
+  field?.focus();
+}
+
+async function saveSettingsForm() {
+  if (settingsSaving) return;
+  const tiersField = document.getElementById('set-tiers');
+  const tiers = tiersField.value.split(/[,\r\n]+/).map(s => s.trim()).filter(Boolean).map(Number);
+  if (tiers.some((value, i) => !Number.isFinite(value) || value <= 0 || (i > 0 && value <= tiers[i - 1]))) {
+    settingsError('Enter positive tiers in ascending order.', tiersField);
+    return;
   }
   const price_ranges = [];
   for (let i = 0; i < 3; i++) {
-    const low = Number(document.getElementById('set-r' + i + '-low').value);
-    const high = Number(document.getElementById('set-r' + i + '-high').value);
-    const tol = Number(document.getElementById('set-r' + i + '-tol').value);
-    if ([low, high, tol].every(Number.isFinite) && tol >= 0)
-      price_ranges.push({ low, high, tol });
+    const fields = ['low', 'high', 'tol'].map(key => document.getElementById('set-r' + i + '-' + key));
+    if (fields.every(field => !field.value && !field.validity?.badInput)) continue;
+    const invalid = fields.find(field => !field.value || !Number.isFinite(Number(field.value)) || Number(field.value) < 0);
+    if (invalid) { settingsError('Complete all three values in band ' + (i + 1) + '.', invalid); return; }
+    const [low, high, tol] = fields.map(field => Number(field.value));
+    if (high < low) { settingsError('High must be at least low in band ' + (i + 1) + '.', fields[1]); return; }
+    price_ranges.push({ low, high, tol });
   }
-  const maxT = Number(document.getElementById('set-max-threshold').value);
-  const whitelist = document.getElementById('set-whitelist').value
-    .split(',').map(s => s.trim()).filter(Boolean);
-  chrome.storage.local.set({ rcfDefaultTiersLoaded: true, rcfDropCfg: {
-    max_value_threshold: Number.isFinite(maxT) && maxT > 0 ? maxT : 100000,
-    price_ranges,
-    whitelist,
-    tiers,
-  }});
-  status.textContent = 'Saved.';
-  status.style.color = '#75b798';
+  const maxField = document.getElementById('set-max-threshold');
+  const maxT = maxField.value ? Number(maxField.value) : DROP_DEFAULTS.max_value_threshold;
+  if (maxField.validity?.badInput || !Number.isFinite(maxT) || maxT <= 0) {
+    settingsError('Enter a positive threshold.', maxField);
+    return;
+  }
+  const whitelist = document.getElementById('set-whitelist').value.split(',').map(s => s.trim()).filter(Boolean);
+  settingsSaving = true;
+  const save = document.getElementById('btn-save-settings');
+  save.disabled = true;
+  settingsStatus.textContent = 'Saving…';
+  settingsStatus.dataset.state = '';
   settingsDirty = false;
+  try {
+    await chrome.storage.local.set({ rcfDefaultTiersLoaded: true, rcfDropCfg: {
+      max_value_threshold: maxT, price_ranges, whitelist, tiers,
+    }});
+    settingsStatus.textContent = 'Saved.';
+    settingsStatus.dataset.state = 'ready';
+  } catch {
+    settingsDirty = true;
+    settingsError('Could not save thresholds. Try again.');
+  } finally {
+    settingsSaving = save.disabled = false;
+  }
 }
 
 document.getElementById('btn-settings').addEventListener('click', () => {
@@ -298,12 +335,17 @@ document.getElementById('btn-settings').addEventListener('click', () => {
 });
 
 function openSettings() {
+  settingsVisit++;
   mainView.style.display = 'none';
   settingsView.style.display = 'block';
-  countBadge.style.display = 'none';
+  document.getElementById('export-title').hidden = true;
+  document.getElementById('settings-title').hidden = false;
+  btnSettings.hidden = true;
   btnSettings.setAttribute('aria-expanded', 'true');
   settingsDirty = false;
+  settingsStatus.textContent = '';
   fillSettingsForm();
+  document.getElementById('set-tiers').focus();
 }
 
 // Leaving the form must never silently discard typed values.
@@ -312,12 +354,17 @@ settingsView.addEventListener('input', () => {
 });
 
 function leaveSettings() {
+  if (settingsSaving) return;
   if (settingsDirty && !confirm('Discard unsaved threshold changes?')) return;
+  settingsVisit++;
   settingsDirty = false;
   settingsView.style.display = 'none';
   mainView.style.display = 'block';
-  countBadge.style.display = rawIds.length > 0 ? 'inline' : 'none';
+  document.getElementById('export-title').hidden = false;
+  document.getElementById('settings-title').hidden = true;
+  btnSettings.hidden = false;
   btnSettings.setAttribute('aria-expanded', 'false');
+  btnSettings.focus();
 }
 
 document.getElementById('btn-close-settings').addEventListener('click', leaveSettings);

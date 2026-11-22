@@ -28,6 +28,7 @@ function makeEl(id) {
     addEventListener: (t, fn) => { (el.listeners[t] = el.listeners[t] || []).push(fn); },
     appendChild: (c) => { el.children.push(c); return c; },
     insertBefore: (c) => { el.children.push(c); return c; },
+    focus: () => { el._focused = true; },
     querySelector: () => makeEl(),
     querySelectorAll: () => [],
     click: () => (el.listeners.click || []).forEach((f) =>
@@ -145,7 +146,8 @@ test('ready copy says IDs are ready to export, not already exported', async () =
   await flush();
   assert.strictEqual(els['status-text'].textContent, '3 IDs ready.');
   assert.strictEqual(els['output'].value, '11\n22\n33');
-  assert.strictEqual(els['count-badge'].textContent, 'Preview: 3');
+  assert.strictEqual(els['preview-options'].hidden, false);
+  assert.strictEqual(els['output'].hidden, false);
 });
 
 test('Stage in App acknowledges response.count, distinct from preview count', async () => {
@@ -183,6 +185,7 @@ test('tiers field accepts comma- and newline-separated values', async () => {
   els['set-tiers'].value = '100,\n500, 1000';
   (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
   assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500,1000');
+  await flush();
   els['set-tiers'].value = '100\r\n500\n1000';
   (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
   assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500,1000');
@@ -205,16 +208,16 @@ test('popup.html carries the approved labels and grouping without helper copy', 
   for (const s of [
     'aria-label="ID preview"',
     'Stage in Rolimons App',
-    'Preview: 0',
     '<textarea id="set-tiers" rows="3"',
-    'Save Thresholds',
-    'Back to Export',
+    'Save thresholds',
+    '>Back</button>',
     'title="Stage in Rolimons App"',
     'aria-label="Stage in Rolimons App"',
     '>Stage</button>',
     'Open Rolimons Catalog.',
   ]) assert.ok(html.includes(s), 'popup.html contains: ' + s);
   assert.ok(!html.includes('>App Export<'), 'old App Export label gone');
+  assert.ok(!html.includes('count-badge'), 'duplicate preview count removed');
   assert.ok(!html.includes('id="set-tiers" aria-describedby="hint-tiers" placeholder'), 'old single-line input gone');
   assert.ok(!html.includes('drop-enabled-hint'), 'dynamic On/Off hint span removed');
   assert.ok(!html.includes('drop-enable-row'), 'checkbox row removed');
@@ -557,19 +560,21 @@ test('non-ascending bundled file is rejected like a failure', async () => {
   assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
 });
 
-test('preview badge hides in settings and restores on exit', async () => {
+test('settings hides the preview and restores the settings control focus on return', async () => {
   const { els } = loadPopup();
   await flush();
-  assert.strictEqual(els['count-badge'].style.display, 'inline');
+  assert.strictEqual(els['preview-options'].hidden, false);
   els['settings-view'].style.display = 'none';
   els['btn-settings'].click();
   await flush();
-  assert.strictEqual(els['count-badge'].style.display, 'none');
+  assert.strictEqual(els['main-view'].style.display, 'none');
+  assert.strictEqual(els['btn-settings'].hidden, true);
   els['btn-close-settings'].click();
-  assert.strictEqual(els['count-badge'].style.display, 'inline');
+  assert.strictEqual(els['main-view'].style.display, 'block');
+  assert.strictEqual(els['btn-settings']._focused, true);
 });
 
-test('late export reply while settings is open never reveals the badge', async () => {
+test('late export reply populates preview without revealing the hidden export view', async () => {
   const { els, deferred } = loadPopup({ deferSendMessage: true });
   await flush();
   assert.ok(deferred.sendMsgCb, 'export request was deferred');
@@ -577,13 +582,13 @@ test('late export reply while settings is open never reveals the badge', async (
   await flush();
   deferred.sendMsgCb({ ids: [5, 6], filters: null });
   await flush();
-  assert.strictEqual(els['count-badge'].style.display, 'none');
-  assert.strictEqual(els['count-badge'].textContent, 'Preview: 2');
+  assert.strictEqual(els['main-view'].style.display, 'none');
+  assert.strictEqual(els['output'].value, '5\n6');
   els['btn-close-settings'].click();
-  assert.strictEqual(els['count-badge'].style.display, 'inline');
+  assert.strictEqual(els['main-view'].style.display, 'block');
 });
 
-test('discard-cancel keeps settings open and badge hidden', async () => {
+test('discard-cancel keeps settings open and preserves entered tiers', async () => {
   const { els } = loadPopup({
     confirm: (() => { const q = [false, true]; return () => q.length ? q.shift() : true; })(),
   });
@@ -595,7 +600,27 @@ test('discard-cancel keeps settings open and badge hidden', async () => {
   (els['settings-view'].listeners.input || []).forEach((f) => f({ target: els['set-tiers'] }));
   els['btn-close-settings'].click();
   assert.strictEqual(els['settings-view'].style.display, 'block');
-  assert.strictEqual(els['count-badge'].style.display, 'none');
+  assert.strictEqual(els['set-tiers'].value, '999');
   els['btn-close-settings'].click();
-  assert.strictEqual(els['count-badge'].style.display, 'inline');
+  assert.strictEqual(els['main-view'].style.display, 'block');
+});
+
+test('invalid thresholds and failed writes never get a saved receipt', async () => {
+  const { els, storageData } = loadPopup({
+    rejectConfigWrites: true,
+    storage: { rcfDefaultTiersLoaded: true, rcfDropCfg: {
+      tiers: [100, 500], price_ranges: [], whitelist: [], max_value_threshold: 100000,
+    } },
+  });
+  await flush();
+  els['btn-settings'].click();
+  await flush();
+  els['set-tiers'].value = '100, invalid, 500';
+  els['btn-save-settings'].click();
+  assert.match(els['settings-status'].textContent, /ascending order/);
+  els['set-tiers'].value = '100, 1000';
+  els['btn-save-settings'].click();
+  await flush();
+  assert.match(els['settings-status'].textContent, /Could not save/);
+  assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500');
 });

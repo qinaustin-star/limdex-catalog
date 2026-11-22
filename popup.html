@@ -8,11 +8,11 @@
 </head>
 <body>
   <header>
-    <div class="logo">Rolimons <span>Export</span></div>
-    <div style="display:flex;align-items:center;gap:6px">
-      <div id="count-badge" class="count-badge" style="display:none">Preview: 0</div>
-      <button id="btn-settings" title="Settings" aria-label="Settings" aria-expanded="false" style="background:none;border:none;color:#8b949e;cursor:pointer;font-size:16px;padding:2px 4px">&#9881;</button>
-    </div>
+    <div class="logo" id="export-title">Rolimons <span>Export</span></div>
+    <h1 class="logo" id="settings-title" hidden>Drop Detection</h1>
+    <button type="button" id="btn-settings" title="Drop Detection settings" aria-label="Drop Detection settings" aria-controls="settings-view" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M10 3h4l.5 2.5 2 1 2.4-.8 2 3.5-1.8 1.8v2l1.8 1.8-2 3.5-2.4-.8-2 1L14 21h-4l-.5-2.5-2-1-2.4.8-2-3.5L4.9 13v-2L3.1 9.2l2-3.5 2.4.8 2-1z"/></svg>
+    </button>
   </header>
 
   <div class="body" id="main-view">
@@ -21,18 +21,17 @@
       <span id="status-text">Open Rolimons Catalog.</span>
     </div>
 
-    <div class="divider-section">
-      <div class="divider-label">Copy / download separator</div>
-      <div class="divider-presets">
+    <div class="divider-section" id="preview-options" hidden>
+      <div class="divider-presets" role="group" aria-label="ID separator">
         <button class="preset active" data-value="newline" aria-pressed="true">New line</button>
         <button class="preset" data-value="tab" aria-pressed="false">Tab</button>
         <button class="preset" data-value="custom" aria-pressed="false">Custom</button>
       </div>
-      <input type="text" id="custom-divider" aria-label="Custom divider" placeholder="e.g.  ,   or  |" style="display:none">
+      <input type="text" id="custom-divider" aria-label="Custom separator" style="display:none">
 
     </div>
 
-    <textarea id="output" aria-label="ID preview" placeholder="Item IDs will appear here..." readonly></textarea>
+    <textarea id="output" aria-label="ID preview" readonly hidden></textarea>
 
     <div class="actions">
       <button id="btn-copy" disabled>Copy</button>
@@ -42,11 +41,8 @@
   </div>
 
   <div class="body" id="settings-view" style="display:none">
-    <h2 class="view-title">Drop Detection</h2>
-
-    <label class="divider-label" for="set-tiers" style="margin-top:6px">Previous value tiers</label>
-    <textarea id="set-tiers" rows="3" aria-describedby="hint-tiers" placeholder="e.g. 100, 500, 1000, 5000"></textarea>
-    <span class="hint" id="hint-tiers" hidden style="display:none">Ascending, comma separated. An item is a drop candidate when its price/RAP fell below the largest tier under its value.</span>
+    <label class="divider-label" for="set-tiers">Previous value tiers</label>
+    <textarea id="set-tiers" rows="3"></textarea>
 
     <div class="ranges">
       <span class="divider-label" id="ranges-label">Tolerance ranges</span>
@@ -74,12 +70,11 @@
     <input type="number" id="set-max-threshold">
 
     <label class="divider-label" for="set-whitelist">Whitelist item IDs</label>
-    <input type="text" id="set-whitelist" aria-describedby="hint-whitelist" placeholder="comma separated IDs">
-    <span class="hint" id="hint-whitelist" hidden style="display:none">Never flagged as a drop candidate.</span>
+    <input type="text" id="set-whitelist">
 
     <div class="actions">
-      <button id="btn-save-settings">Save Thresholds</button>
-      <button id="btn-close-settings">Back to Export</button>
+      <button id="btn-close-settings">Back</button>
+      <button id="btn-save-settings">Save thresholds</button>
     </div>
 
     <span class="hint" id="settings-status" role="status" aria-live="polite"></span>
