@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rolimons Export</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="scrollbars.css">
+</head>
+<body>
+  <header>
+    <div class="logo" id="export-title">Rolimons <span>Export</span></div>
+    <h1 class="logo" id="settings-title" hidden>Drop Detection</h1>
+    <button type="button" id="btn-settings" title="Drop Detection settings" aria-label="Drop Detection settings" aria-controls="settings-view" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M10 3h4l.5 2.5 2 1 2.4-.8 2 3.5-1.8 1.8v2l1.8 1.8-2 3.5-2.4-.8-2 1L14 21h-4l-.5-2.5-2-1-2.4.8-2-3.5L4.9 13v-2L3.1 9.2l2-3.5 2.4.8 2-1z"/></svg>
+    </button>
+  </header>
+
+  <div class="body" id="main-view">
+    <div id="status" class="status" role="status" aria-live="polite">
+      <div class="dot"></div>
+      <span id="status-text">Open Rolimons Catalog.</span>
+    </div>
+
+    <div class="divider-section" id="preview-options" hidden>
+      <div class="divider-presets" role="group" aria-label="ID separator">
+        <button class="preset active" data-value="newline" aria-pressed="true">New line</button>
+        <button class="preset" data-value="tab" aria-pressed="false">Tab</button>
+        <button class="preset" data-value="custom" aria-pressed="false">Custom</button>
+      </div>
+      <input type="text" id="custom-divider" aria-label="Custom separator" style="display:none">
+
+    </div>
+
+    <textarea id="output" aria-label="ID preview" readonly hidden></textarea>
+
+    <div class="actions">
+      <button id="btn-copy" disabled>Copy</button>
+      <button id="btn-download" disabled>Download</button>
+      <button id="btn-app-export" disabled title="Stage in Rolimons App" aria-label="Stage in Rolimons App">Stage</button>
+    </div>
+  </div>
+
+  <div class="body" id="settings-view" style="display:none">
+    <label class="divider-label" for="set-tiers">Previous value tiers</label>
+    <textarea id="set-tiers" rows="3"></textarea>
+
+    <div class="ranges">
+      <span class="divider-label" id="ranges-label">Tolerance ranges</span>
+      <div class="range-head" aria-hidden="true">
+        <span>Value low</span><span>Value high</span><span>Tolerance ($)</span>
+      </div>
+      <div class="range-row" role="group" aria-labelledby="ranges-label">
+        <input type="number" id="set-r0-low" aria-label="Band 1 value low">
+        <input type="number" id="set-r0-high" aria-label="Band 1 value high">
+        <input type="number" id="set-r0-tol" aria-label="Band 1 tolerance in dollars">
+      </div>
+      <div class="range-row" role="group" aria-labelledby="ranges-label">
+        <input type="number" id="set-r1-low" aria-label="Band 2 value low">
+        <input type="number" id="set-r1-high" aria-label="Band 2 value high">
+        <input type="number" id="set-r1-tol" aria-label="Band 2 tolerance in dollars">
+      </div>
+      <div class="range-row" role="group" aria-labelledby="ranges-label">
+        <input type="number" id="set-r2-low" aria-label="Band 3 value low">
+        <input type="number" id="set-r2-high" aria-label="Band 3 value high">
+        <input type="number" id="set-r2-tol" aria-label="Band 3 tolerance in dollars">
+      </div>
+    </div>
+
+    <label class="divider-label" for="set-max-threshold">Max value threshold</label>
+    <input type="number" id="set-max-threshold">
+
+    <label class="divider-label" for="set-whitelist">Whitelist item IDs</label>
+    <input type="text" id="set-whitelist">
+
+    <div class="actions">
+      <button id="btn-close-settings">Back</button>
+      <button id="btn-save-settings">Save thresholds</button>
+    </div>
+
+    <span class="hint" id="settings-status" role="status" aria-live="polite"></span>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
