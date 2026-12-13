@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Rolimons Catalog Custom Filters",
+  "version": "1.2.1",
+  "description": "Adds custom filters (Upmark %, copies, sellers, drop detection) and item export to the Rolimons catalog page.",
+  "permissions": ["tabs", "nativeMessaging", "storage"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Rolimons Export"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.rolimons.com/catalog*"],
+      "js": ["content.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.rolimons.com/catalog*"],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.rolimons.com/deals*"],
+      "js": ["deals_uncap.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.rolimons.com/player/*"],
+      "js": ["profile.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    }
+  ]
+}

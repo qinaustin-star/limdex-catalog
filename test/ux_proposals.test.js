@@ -1,0 +1,626 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const EXT_DIR = process.env.RCF_EXT_DIR || path.join(__dirname, '..');
+const read = (f) => fs.readFileSync(path.join(EXT_DIR, f), 'utf8');
+
+function makeEl(id) {
+  const el = {
+    id: id || '', children: [], listeners: {}, dataset: {}, style: {},
+    className: '', textContent: '', value: '', title: '', innerHTML: '',
+    checked: false, disabled: false, _classes: new Set(), _attrs: {},
+    classList: {
+      add: (...cs) => cs.forEach((c) => el._classes.add(c)),
+      remove: (...cs) => cs.forEach((c) => el._classes.delete(c)),
+      toggle: (c, force) => {
+        const on = force === undefined ? !el._classes.has(c) : !!force;
+        if (on) el._classes.add(c); else el._classes.delete(c);
+        return on;
+      },
+      contains: (c) => el._classes.has(c),
+    },
+    setAttribute: (k, v) => { el._attrs[k] = String(v); },
+    getAttribute: (k) => el._attrs[k],
+    addEventListener: (t, fn) => { (el.listeners[t] = el.listeners[t] || []).push(fn); },
+    appendChild: (c) => { el.children.push(c); return c; },
+    insertBefore: (c) => { el.children.push(c); return c; },
+    focus: () => { el._focused = true; },
+    querySelector: () => makeEl(),
+    querySelectorAll: () => [],
+    click: () => (el.listeners.click || []).forEach((f) =>
+      f({ target: el, preventDefault() {}, stopPropagation() {} })),
+  };
+  return el;
+}
+
+function makeLocalStorage(seed) {
+  const map = new Map(Object.entries(seed || {}));
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    key: (i) => [...map.keys()][i],
+    get length() { return map.size; },
+    _map: map,
+  };
+}
+
+function slice(src, startMarker, endMarker) {
+  const s = src.indexOf(startMarker);
+  assert.notStrictEqual(s, -1, 'start marker found: ' + startMarker);
+  const e = src.indexOf(endMarker, s);
+  assert.notStrictEqual(e, -1, 'end marker found: ' + endMarker);
+  return src.slice(s, e);
+}
+
+function loadPopup(opts) {
+  const o = opts || {};
+  const els = {};
+  els['settings-view'] = makeEl('settings-view');
+  els['settings-view'].style.display = 'none';  // matches real markup
+  const storageData = Object.assign({ rcfDropCfg: null, rcfDropEnabled: false }, o.storage);
+  if (o.noCfgKey) delete storageData.rcfDropCfg;
+  const nativeCalls = [];
+  const fetchCalls = [];
+  const deferred = { sendMsgCb: null };
+  const chrome = {
+    runtime: {
+      lastError: null,
+      getURL: (p) => 'chrome-extension://test-id/' + p,
+      sendNativeMessage: (host, payload, cb) => {
+        nativeCalls.push({ host, payload });
+        if (o.nativeError) {
+          chrome.runtime.lastError = { message: 'mock transport failure' };
+          cb(undefined);
+          chrome.runtime.lastError = null;
+        } else {
+          cb(o.nativeResponse || { ok: true, count: 2 });
+        }
+      },
+    },
+    tabs: {
+      query: (_q, cb) => {
+        const tabs = o.catalogTab === false ? []
+          : [{ id: 1, url: 'https://www.rolimons.com/catalog' }];
+        if (cb) cb(tabs);
+        return Promise.resolve(tabs);
+      },
+      sendMessage: (_id, _msg, cb) => {
+        if (o.deferSendMessage) { deferred.sendMsgCb = cb; return; }
+        cb({ ids: o.ids || [11, 22, 33], filters: null });
+      },
+    },
+    storage: {
+      local: {
+        get: (_k, cb) => {
+          const res = Object.assign({}, storageData);
+          if (cb) return cb(res);
+          return Promise.resolve(res);
+        },
+        set: (obj, cb) => {
+          if (o.rejectConfigWrites && obj.rcfDropCfg)
+            return Promise.reject(new Error('mock storage write failure'));
+          Object.assign(storageData, obj);
+          if (cb) return cb();
+          return Promise.resolve();
+        },
+      },
+      onChanged: null,
+    },
+  };
+  const document = {
+    getElementById: (id) => (els[id] = els[id] || makeEl(id)),
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const sandbox = {
+    document, chrome,
+    localStorage: makeLocalStorage(o.localSeed),
+    fetch: (url) => {
+      fetchCalls.push(url);
+      if (o.fetchImpl) return o.fetchImpl(url);
+      if (String(url).endsWith('Values.txt'))
+        return Promise.resolve({
+          ok: true, text: () => Promise.resolve(read('Values.txt')) });
+      return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
+    },
+    navigator: { clipboard: { writeText: () => Promise.resolve() } },
+    confirm: o.confirm || (() => true),
+    setTimeout: () => 0, clearTimeout() {},
+    Blob: function () {}, URL: { createObjectURL: () => 'x', revokeObjectURL() {} },
+    console,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(read('popup.js'), sandbox, { filename: 'popup.js' });
+  return { els, chrome, storageData, nativeCalls, fetchCalls, deferred };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+test('ready copy says IDs are ready to export, not already exported', async () => {
+  const { els } = loadPopup();
+  await flush();
+  assert.strictEqual(els['status-text'].textContent, '3 IDs ready.');
+  assert.strictEqual(els['output'].value, '11\n22\n33');
+  assert.strictEqual(els['preview-options'].hidden, false);
+  assert.strictEqual(els['output'].hidden, false);
+});
+
+test('Stage in App acknowledges response.count, distinct from preview count', async () => {
+  const { els, nativeCalls } = loadPopup({ nativeResponse: { ok: true, count: 2 } });
+  await flush();
+  els['btn-app-export'].click();
+  assert.strictEqual(nativeCalls.length, 1);
+  assert.strictEqual(nativeCalls[0].host, 'rolimons_sync');
+  assert.deepStrictEqual(nativeCalls[0].payload.snipe_item_ids, [11, 22, 33]);
+  assert.strictEqual(els['status-text'].textContent,
+    '2 IDs staged; not applied.');
+});
+
+test('native transport failure keeps preview and gives conditional recovery copy', async () => {
+  const { els } = loadPopup({ nativeError: true });
+  await flush();
+  els['btn-app-export'].click();
+  const msg = els['status-text'].textContent;
+  assert.strictEqual(msg, 'Host communication failed. Check host setup.');
+  assert.ok(!msg.includes('install_host.bat'), msg);
+  assert.strictEqual(els['output'].value, '11\n22\n33');
+  assert.strictEqual(els['btn-copy'].disabled, false);
+  assert.strictEqual(els['btn-download'].disabled, false);
+});
+
+test('tiers field accepts comma- and newline-separated values', async () => {
+  const { els, storageData } = loadPopup({
+    storage: { rcfDropCfg: { tiers: [100, 500], price_ranges: [], whitelist: [], max_value_threshold: 100000 } },
+  });
+  await flush();
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  assert.strictEqual(els['set-tiers'].value, '100, 500');
+  els['set-tiers'].value = '100,\n500, 1000';
+  (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
+  assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500,1000');
+  await flush();
+  els['set-tiers'].value = '100\r\n500\n1000';
+  (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
+  assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500,1000');
+});
+
+test('popup has no drop-enabled toggle and never mutates rcfDropEnabled', async () => {
+  const js = read('popup.js');
+  assert.ok(!js.includes('set-drop-enabled'), 'no popup toggle element');
+  assert.ok(!js.includes('rcfDropEnabled: true'), 'popup never enables detection');
+  assert.ok(!js.includes('rcfDropEnabled: false'), 'popup never disables detection');
+  const html = read('popup.html');
+  assert.ok(!html.includes('drop-enable-row'), 'checkbox row removed');
+  const { storageData } = loadPopup({ storage: { rcfDropEnabled: true } });
+  await flush();
+  assert.strictEqual(storageData.rcfDropEnabled, true);
+});
+
+test('popup.html carries the approved labels and grouping without helper copy', () => {
+  const html = read('popup.html');
+  for (const s of [
+    'aria-label="ID preview"',
+    'Stage in Rolimons App',
+    '<textarea id="set-tiers" rows="3"',
+    'Save thresholds',
+    '>Back</button>',
+    'title="Stage in Rolimons App"',
+    'aria-label="Stage in Rolimons App"',
+    '>Stage</button>',
+    'Open Rolimons Catalog.',
+  ]) assert.ok(html.includes(s), 'popup.html contains: ' + s);
+  assert.ok(!html.includes('>App Export<'), 'old App Export label gone');
+  assert.ok(!html.includes('count-badge'), 'duplicate preview count removed');
+  assert.ok(!html.includes('id="set-tiers" aria-describedby="hint-tiers" placeholder'), 'old single-line input gone');
+  assert.ok(!html.includes('drop-enabled-hint'), 'dynamic On/Off hint span removed');
+  assert.ok(!html.includes('drop-enable-row'), 'checkbox row removed');
+  assert.ok(!html.includes('preview-hint'), 'preview helper removed');
+  assert.ok(!html.includes('staging-hint'), 'staging helper removed');
+  assert.ok(!html.includes('Stage in App</button>'), 'long button text gone');
+});
+
+test('popup.js has no dynamic enabled-state hint', () => {
+  const js = read('popup.js');
+  assert.ok(!js.includes('refreshDropHint'), 'refreshDropHint removed');
+  assert.ok(!js.includes('drop-enabled-hint'), 'hint element reference removed');
+});
+
+test('popup.css declares dark scheme, reduced motion and scoped field fixes', () => {
+  const css = read('popup.css');
+  assert.ok(css.includes('color-scheme: dark'));
+  assert.ok(/prefers-reduced-motion:\s*reduce[\s\S]*\.status\.loading \.dot\s*\{\s*animation:\s*none/.test(css));
+  assert.ok(css.includes('#settings-view textarea'));
+  assert.ok(/\.range-row input\s*\{[^}]*min-width:\s*0/.test(css));
+  assert.ok(/\.range-head span\s*\{[^}]*min-width:\s*0/.test(css));
+  assert.ok(/#settings-view \.actions\s*\{[^}]*margin-top:\s*12px/.test(css),
+    'actions row separated from whitelist input');
+});
+
+function loadContentDropSlice(storageSeed) {
+  const src = read('content.js');
+  const cfgSlice = slice(src, 'const DROP_CFG_KEY', 'function saveDropCfg');
+  const dropSlice = slice(src, 'const dropToggleBtn', '// --- delete mode button ---');
+  const extSlice = slice(src, 'const EXT_NUMERIC_FILTERS', '];') + '];';
+  const resetSlice = slice(src,
+    "document.getElementById('clear-all-filters-btn').addEventListener",
+    '// Click handler for item cells');
+  const dropBtn = makeEl('drop-detection-toggle');
+  dropBtn._classes.add('btn-primary');
+  dropBtn.textContent = 'Drop Detection';
+  dropBtn._attrs['aria-pressed'] = 'false';
+  const els = { 'drop-detection-toggle': dropBtn };
+  const posted = [], alerts = [], windowListeners = {};
+  const win = {
+    postMessage: (m) => posted.push(m),
+    addEventListener: (t, fn) => { (windowListeners[t] = windowListeners[t] || []).push(fn); },
+    filter_control_handler: () => {},
+    repagination_required: false,
+    filters: {},
+    deleteMode: false,
+  };
+  const document = {
+    getElementById: (id) => (els[id] = els[id] || makeEl(id)),
+    createElement: () => makeEl(),
+    querySelector: () => makeEl(),
+    querySelectorAll: () => [],
+    addEventListener() {},
+    head: makeEl('head'),
+  };
+  const sandbox = {
+    document, window: win, localStorage: makeLocalStorage(storageSeed),
+    alert: (m) => alerts.push(m), setTimeout: (f) => 0, clearTimeout() {},
+    getComputedStyle: () => ({ backgroundColor: 'x', borderColor: 'y' }),
+    console,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(extSlice + '\n' + cfgSlice + '\n' + dropSlice + '\n' + resetSlice, sandbox);
+  return { dropBtn, els, posted, alerts, windowListeners, localStorage: sandbox.localStorage, win };
+}
+
+test('drop toggle restores On presentation with aria-pressed', () => {
+  const { dropBtn, localStorage } = loadContentDropSlice({
+    rcf_drop_enabled: 'true', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
+  });
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
+  assert.strictEqual(dropBtn._attrs['aria-pressed'], 'true');
+  assert.ok(dropBtn._classes.has('btn-secondary'));
+});
+
+test('drop toggle click flips to On and announces state', () => {
+  const { dropBtn, posted, localStorage } = loadContentDropSlice({
+    rcf_drop_enabled: 'false', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
+  });
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
+  dropBtn.click();
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
+  assert.strictEqual(dropBtn._attrs['aria-pressed'], 'true');
+  assert.strictEqual(localStorage.getItem('rcf_drop_enabled'), 'true');
+  assert.ok(posted.some((m) => m.type === 'RCF_DROP_STATE' && m.enabled === true));
+});
+
+test('drop toggle refuses to enable without saved tiers', () => {
+  const { dropBtn, alerts, posted } = loadContentDropSlice({
+    rcf_drop_enabled: 'false', rcf_drop_cfg: JSON.stringify({ tiers: [] }),
+  });
+  dropBtn.click();
+  assert.strictEqual(alerts[0], 'Set your value tiers in the extension popup settings (gear) first.');
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
+  assert.strictEqual(dropBtn._attrs['aria-pressed'], 'false');
+  assert.ok(!posted.some((m) => m.enabled === true));
+});
+
+test('bridge-driven drop state update flips presentation', () => {
+  const { dropBtn, windowListeners, win } = loadContentDropSlice({
+    rcf_drop_enabled: 'false', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
+  });
+  const handler = windowListeners.message[0];
+  handler({ source: win, data: { type: 'RCF_DROP_STATE', from: 'bridge', enabled: true } });
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
+  assert.strictEqual(dropBtn._attrs['aria-pressed'], 'true');
+});
+
+test('global filter reset returns drop toggle to Off presentation', () => {
+  const { dropBtn, els, localStorage } = loadContentDropSlice({
+    rcf_drop_enabled: 'true', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
+  });
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
+  (els['clear-all-filters-btn'].listeners.click || []).forEach((f) =>
+    f({ target: els['clear-all-filters-btn'], preventDefault() {}, stopPropagation() {} }));
+  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
+  assert.strictEqual(dropBtn._attrs['aria-pressed'], 'false');
+  assert.ok(dropBtn._classes.has('btn-primary'));
+  assert.strictEqual(localStorage.getItem('rcf_drop_enabled'), 'false');
+});
+
+test('saved setup rows label actions, wrap long names and stay text-safe', () => {
+  const src = read('content.js');
+  const fns = slice(src, 'function loadConfigs', 'function saveConfigs') + '\n' +
+              slice(src, 'function renderConfigs', 'function setupConfigListeners');
+  const badName = 'Very Long Setup Name That Wraps <img src=x onerror=alert(1)>';
+  const localStorage = makeLocalStorage({
+    rcf_saved_configs: JSON.stringify({ [badName]: { rcf_drop_enabled: 'false' } }),
+  });
+  const container = makeEl('configs-list-container');
+  const document = {
+    getElementById: (id) => (id === 'configs-list-container' ? container : makeEl(id)),
+    createElement: () => makeEl(),
+  };
+  const sandbox = { document, localStorage, console };
+  vm.createContext(sandbox);
+  vm.runInContext(fns + '\nrenderConfigs();', sandbox);
+  assert.strictEqual(container.children.length, 1);
+  const item = container.children[0];
+  const label = item.children[0];
+  const btns = item.children[1];
+  assert.strictEqual(label.textContent, badName);
+  assert.ok(!label.innerHTML, 'name never written as HTML');
+  assert.ok(label.className.includes('text-truncate'), 'compact truncated name');
+  assert.strictEqual(label.style.maxWidth, '120px');
+  assert.strictEqual(btns.children[0].textContent, 'Load');
+  assert.strictEqual(btns.children[1].textContent, 'Save');
+  assert.strictEqual(btns.children[2].textContent, 'X');
+  assert.strictEqual(btns.children[0]._attrs['aria-label'], 'Load: ' + badName);
+  assert.strictEqual(btns.children[1]._attrs['aria-label'], 'Save: ' + badName);
+  assert.strictEqual(btns.children[2]._attrs['aria-label'], 'Delete: ' + badName);
+  assert.strictEqual(btns.children[0].dataset.name, badName);
+});
+
+test('EU-15: captioned inputs, native named buttons, collapse target, no custom focus ring', () => {
+  const src = read('content.js');
+  for (const id of [
+    'filter-price-premium-min', 'filter-price-premium-max',
+    'filter-copies-min', 'filter-copies-max',
+    'filter-hoarded-min', 'filter-hoarded-max',
+    'filter-sellers-min', 'filter-sellers-max',
+    'filter-owners-min', 'filter-owners-max',
+  ]) {
+    assert.ok(
+      new RegExp('<div class="stat-textbox-title-small" id="' + id + '-label">').test(src),
+      'caption id for ' + id);
+    assert.ok(
+      new RegExp('aria-labelledby="' + id + '-label" id="' + id + '"').test(src),
+      'aria-labelledby for ' + id);
+  }
+  for (const id of ['clear-all-filters-btn', 'delete-mode-toggle',
+                    'filter-button-custom-clear-all', 'filter-button-custom-pane-close']) {
+    assert.ok(
+      new RegExp('<button type="button"[^>]*id="' + id + '"').test(src),
+      'native type=button for ' + id);
+  }
+  assert.ok(/id="clear-all-filters-btn"[^>]*>Clear</.test(src));
+  assert.ok(/id="delete-mode-toggle"[^>]*>Remove</.test(src));
+  assert.ok(/id="filter-button-custom-clear-all" aria-label="Clear custom filters"/.test(src));
+  assert.ok(/aria-label="Close"[^>]*id="filter-button-custom-pane-close"/.test(src));
+  assert.ok(/data-toggle="collapse" data-target="#custom-filters"[^>]*id="filter-button-custom-pane-close"/.test(src));
+  assert.ok(!src.includes('focusRingStyle'), 'no injected focus ring');
+  assert.ok(!src.includes(':focus-visible'), 'site focus treatment left to the page');
+});
+
+test('deals controls explain cached catalog use and label the override', () => {
+  const container = makeEl('grid');
+  const win = {};
+  const document = {
+    readyState: 'complete',
+    querySelector: (s) => (s === '.filter_control_grid' ? container : null),
+    createElement: () => makeEl(),
+    addEventListener() {},
+  };
+  const sandbox = {
+    window: win, document, localStorage: makeLocalStorage(), console,
+    setTimeout: () => 0, setInterval: () => 0, clearInterval() {},
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(read('deals_uncap.js'), sandbox, { filename: 'deals_uncap.js' });
+  assert.strictEqual(container.children.length, 3);
+  assert.ok(container.children[0].innerHTML.includes('Catalog Filters'));
+  assert.ok(!container.children[0].innerHTML.includes(
+    'last catalog result saved in this browser'), 'cached-catalog explainer removed');
+  assert.ok(container.children[1].innerHTML.includes('Unlimited Cells'));
+  assert.ok(container.children[2].innerHTML.includes('Specific Item IDs'));
+  assert.ok(container.children[2].innerHTML.includes('for="ext-specific-items"'));
+});
+
+test('profile tab has no injected cache-help paragraph', () => {
+  const src = read('profile.js');
+  assert.ok(!src.includes('catalog-limiteds-help'), 'help paragraph removed');
+  assert.ok(!src.includes('aria-describedby'), 'no injected describedby');
+});
+
+// --- bundled Values.txt one-time tier seed ---
+const plain = (x) => JSON.parse(JSON.stringify(x));
+const BUNDLED_TIERS = read('Values.txt').split(/[,\r\n]+/)
+  .map((s) => s.trim()).filter(Boolean).map(Number);
+
+test('fresh popup seeds tiers from bundled Values.txt once', async () => {
+  const { els, storageData, fetchCalls } = loadPopup();
+  await flush();
+  assert.strictEqual(fetchCalls.length, 1);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), BUNDLED_TIERS);
+  assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
+  assert.strictEqual(storageData.rcfDropEnabled, false);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.price_ranges),
+    [{ low: 0, high: 5000, tol: 50 }, { low: 5001, high: 20000, tol: 100 }, { low: 20001, high: 100000, tol: 200 }]);
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  assert.strictEqual(els['set-tiers'].value, BUNDLED_TIERS.join(', '));
+});
+
+test('empty tiers with custom fields seeds only tiers', async () => {
+  const custom = { tiers: [], price_ranges: [{ low: 1, high: 2, tol: 3 }],
+    whitelist: [7], max_value_threshold: 5, extra_flag: 'x' };
+  const { storageData } = loadPopup({ storage: { rcfDropCfg: custom } });
+  await flush();
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), BUNDLED_TIERS);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.price_ranges), custom.price_ranges);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.whitelist), [7]);
+  assert.strictEqual(storageData.rcfDropCfg.max_value_threshold, 5);
+  assert.strictEqual(storageData.rcfDropCfg.extra_flag, 'x');
+});
+
+test('existing nonempty custom tiers never reseed or fetch', async () => {
+  const { storageData, fetchCalls } = loadPopup({ storage: {
+    rcfDropCfg: { tiers: [42, 99], price_ranges: [] } } });
+  await flush();
+  assert.strictEqual(fetchCalls.length, 0);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), [42, 99]);
+  assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
+});
+
+test('marker with empty tiers stays empty and never fetches', async () => {
+  const { storageData, fetchCalls } = loadPopup({ storage: {
+    rcfDefaultTiersLoaded: true, rcfDropCfg: { tiers: [] } } });
+  await flush();
+  assert.strictEqual(fetchCalls.length, 0);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), []);
+});
+
+test('user save of cleared list marks flag so bundle never reseeds', async () => {
+  const { els, storageData } = loadPopup();
+  await flush();
+  assert.ok(storageData.rcfDropCfg.tiers.length > 0);
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  els['set-tiers'].value = '';
+  (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), []);
+  assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
+  const reload = loadPopup({ storage: storageData });
+  await flush();
+  assert.strictEqual(reload.fetchCalls.length, 0);
+  assert.deepStrictEqual(plain(reload.storageData.rcfDropCfg.tiers), []);
+});
+
+test('legacy popup localStorage config migrates before seed', async () => {
+  const { storageData, fetchCalls } = loadPopup({
+    noCfgKey: true,
+    localSeed: { rcf_drop_cfg: JSON.stringify({ tiers: [9, 99], price_ranges: [], whitelist: [3] }) },
+  });
+  await flush();
+  assert.strictEqual(fetchCalls.length, 0);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), [9, 99]);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.whitelist), [3]);
+  assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
+});
+
+test('failed legacy migration does not mark tiers as loaded', async () => {
+  const { storageData, fetchCalls } = loadPopup({
+    noCfgKey: true,
+    rejectConfigWrites: true,
+    localSeed: { rcf_drop_cfg: JSON.stringify({ tiers: [9, 99] }) },
+  });
+  await flush();
+  assert.strictEqual(storageData.rcfDropCfg, undefined);
+  assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
+  assert.strictEqual(fetchCalls.length, 0);
+});
+
+test('concurrent nonempty save while bundle fetch is pending wins', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { storageData } = loadPopup({ fetchImpl: () => gate });
+  Object.assign(storageData, {
+    rcfDefaultTiersLoaded: true,
+    rcfDropCfg: { tiers: [42], price_ranges: [], whitelist: [] },
+  });
+  release({ ok: true, text: () => Promise.resolve(read('Values.txt')) });
+  await flush();
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), [42]);
+});
+
+test('bundled file failure shows conditional error, preserves config', async () => {
+  const { els, storageData, fetchCalls } = loadPopup({
+    fetchImpl: () => Promise.resolve({ ok: false, status: 404 }),
+  });
+  await flush();
+  assert.strictEqual(fetchCalls.length, 1);
+  assert.strictEqual(storageData.rcfDropCfg, null);
+  assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  assert.strictEqual(els['settings-status'].textContent, 'Could not load bundled tiers.');
+});
+
+test('non-ascending bundled file is rejected like a failure', async () => {
+  const { storageData } = loadPopup({
+    fetchImpl: () => Promise.resolve({
+      ok: true, text: () => Promise.resolve('500, 100, abc') }),
+  });
+  await flush();
+  assert.strictEqual(storageData.rcfDropCfg, null);
+  assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
+});
+
+test('settings hides the preview and restores the settings control focus on return', async () => {
+  const { els } = loadPopup();
+  await flush();
+  assert.strictEqual(els['preview-options'].hidden, false);
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  assert.strictEqual(els['main-view'].style.display, 'none');
+  assert.strictEqual(els['btn-settings'].hidden, true);
+  els['btn-close-settings'].click();
+  assert.strictEqual(els['main-view'].style.display, 'block');
+  assert.strictEqual(els['btn-settings']._focused, true);
+});
+
+test('late export reply populates preview without revealing the hidden export view', async () => {
+  const { els, deferred } = loadPopup({ deferSendMessage: true });
+  await flush();
+  assert.ok(deferred.sendMsgCb, 'export request was deferred');
+  els['btn-settings'].click();
+  await flush();
+  deferred.sendMsgCb({ ids: [5, 6], filters: null });
+  await flush();
+  assert.strictEqual(els['main-view'].style.display, 'none');
+  assert.strictEqual(els['output'].value, '5\n6');
+  els['btn-close-settings'].click();
+  assert.strictEqual(els['main-view'].style.display, 'block');
+});
+
+test('discard-cancel keeps settings open and preserves entered tiers', async () => {
+  const { els } = loadPopup({
+    confirm: (() => { const q = [false, true]; return () => q.length ? q.shift() : true; })(),
+  });
+  await flush();
+  els['settings-view'].style.display = 'none';
+  els['btn-settings'].click();
+  await flush();
+  els['set-tiers'].value = '999';
+  (els['settings-view'].listeners.input || []).forEach((f) => f({ target: els['set-tiers'] }));
+  els['btn-close-settings'].click();
+  assert.strictEqual(els['settings-view'].style.display, 'block');
+  assert.strictEqual(els['set-tiers'].value, '999');
+  els['btn-close-settings'].click();
+  assert.strictEqual(els['main-view'].style.display, 'block');
+});
+
+test('invalid thresholds and failed writes never get a saved receipt', async () => {
+  const { els, storageData } = loadPopup({
+    rejectConfigWrites: true,
+    storage: { rcfDefaultTiersLoaded: true, rcfDropCfg: {
+      tiers: [100, 500], price_ranges: [], whitelist: [], max_value_threshold: 100000,
+    } },
+  });
+  await flush();
+  els['btn-settings'].click();
+  await flush();
+  els['set-tiers'].value = '100, invalid, 500';
+  els['btn-save-settings'].click();
+  assert.match(els['settings-status'].textContent, /ascending order/);
+  els['set-tiers'].value = '100, 1000';
+  els['btn-save-settings'].click();
+  await flush();
+  assert.match(els['settings-status'].textContent, /Could not save/);
+  assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500');
+});
