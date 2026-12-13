@@ -1,49 +1,44 @@
 # Rolimons Catalog Custom Filters
 
-A Chrome Manifest V3 extension for catalog filtering, saved setups,
-price-drop criteria and export to the Rolimons desktop app.
+[![Checks](https://img.shields.io/badge/Checks-GitHub_Actions-2088FF)](https://github.com/qinaustin-star/rolimons-extension/actions)
+![Chrome](https://img.shields.io/badge/Chrome-Manifest_V3-4285F4) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-![Export popup with example IDs](docs/screenshots/popup.png)
+A Chrome extension for catalog filters, saved setups, drop-detection criteria
+and export to the Rolimons desktop app.
+
+![Export popup](docs/screenshots/popup.png)
+
+*Example data. [More screenshots](docs/screenshots.md).*
 
 ## Features
 
-- Additional catalog criteria for upmark, copies, hoarding, sellers and owners.
-- Saved filter setups and configurable drop-detection tiers/tolerances.
-- Copy/download of filtered item IDs.
-- **Stage** an export through native messaging; the desktop app applies it
-  later. Staging does not immediately replace the active tracked-item list.
+- Filter by upmark, copies, hoarding, sellers and owners.
+- Save setups and configure drop-detection tiers/tolerances.
+- Copy or download filtered item IDs.
+- Stage IDs/filter settings in the desktop app through native messaging.
 
-## Install unpacked
+## Install
 
-1. Open `chrome://extensions` and enable Developer mode.
-2. Load this folder using **Load unpacked**.
-3. Copy the extension ID assigned by Chrome.
-4. Run `install_host.bat` and provide your own extension ID if desktop staging
-   is needed. Keep the extension and desktop app in the sibling layout below.
-5. Reload the extension and the catalog page.
+1. Clone/download this repository, or run [Package extension](https://github.com/qinaustin-star/rolimons-extension/actions/workflows/package.yml) and download its artifact.
+2. Extract into a folder named `Rolimons Extension`.
+3. Open `chrome://extensions`, enable **Developer mode**, then **Load unpacked**.
+4. Select that folder and reload the Rolimons catalog page.
 
-```text
-workspace/
-  Rolimons Ecosystem/   # qinaustin-star/rolimons-app
-  Rolimons Extension/   # this repository
-```
+For desktop staging, place it beside `Rolimons Ecosystem`, copy Chrome's
+assigned extension ID, and run `install_host.bat`. Filtering and copy/download
+work without the optional native host. Staging does not apply the export yet.
 
-The native host uses Python from the installed host launcher. Basic catalog
-filtering and copy/download do not require the desktop app or native host.
-No account configuration or generated host registration is included here.
-
-## Checks
+## Development
 
 ```text
 node --test test/ux_proposals.test.js
+python tools/package_extension.py
 ```
 
-See [screenshots](docs/screenshots.md), [test results](docs/validation.md) and
-[architecture](docs/architecture.md). Screenshots use example data.
+[Architecture](docs/architecture.md) · [Commit history](https://github.com/qinaustin-star/rolimons-extension/commits/main/)
+· [Issues](https://github.com/qinaustin-star/rolimons-extension/issues)
 
-This extension is separate from the Trade Bot credential-sync extension.
-It is not affiliated with Roblox or Rolimons.
+Part of [Trading Ecosystem](https://github.com/qinaustin-star/trading-ecosystem).
+This is separate from Trade Bot's credential-sync extension.
 
-[Ecosystem](https://github.com/qinaustin-star/trading-ecosystem)
-· [Attribution](docs/attribution.md) · [Security](SECURITY.md)
-· [MIT license](LICENSE)
+[Attribution](docs/attribution.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
