@@ -38,10 +38,8 @@ No account configuration or generated host registration is included here.
 node --test test/ux_proposals.test.js
 ```
 
-See [screenshots](docs/screenshots.md), [validation](docs/validation.md) and
-[architecture](docs/architecture.md). Screenshots render the actual popup
-using mocked browser APIs and example IDs. Authenticated/live-site behavior
-was not established by those screenshots.
+See [screenshots](docs/screenshots.md), [test results](docs/validation.md) and
+[architecture](docs/architecture.md). Screenshots use example data.
 
 This extension is separate from the Trade Bot credential-sync extension.
 It is not affiliated with Roblox or Rolimons.
