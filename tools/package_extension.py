@@ -5,6 +5,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 FILES=('manifest.json','bridge.js','content.js','deals_uncap.js','profile.js',
+       'icon16.png','icon32.png','icon48.png','icon128.png','palette.css',
        'popup.html','popup.css','popup.js','scrollbars.css','Values.txt',
        'rolimons_sync_host.py','install_host.bat','run_host.bat','LICENSE')
 out=ROOT/'build/rolimons-extension.zip'

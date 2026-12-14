@@ -234,7 +234,14 @@ test('popup.js has no dynamic enabled-state hint', () => {
 
 test('popup.css declares dark scheme, reduced motion and scoped field fixes', () => {
   const css = read('popup.css');
-  assert.ok(css.includes('color-scheme: dark'));
+  assert.ok(read('popup.html').includes('href="palette.css"'));
+  assert.ok(read('palette.css').includes('color-scheme: dark'));
+  assert.ok(read('palette.css').includes('prefers-color-scheme: light'));
+  const manifest = JSON.parse(read('manifest.json'));
+  assert.deepEqual(manifest.icons, manifest.action.default_icon);
+  for (const size of [16, 32, 48, 128]) {
+    assert.equal(manifest.icons[size], 'icon' + size + '.png');
+  }
   assert.ok(/prefers-reduced-motion:\s*reduce[\s\S]*\.status\.loading \.dot\s*\{\s*animation:\s*none/.test(css));
   assert.ok(css.includes('#settings-view textarea'));
   assert.ok(/\.range-row input\s*\{[^}]*min-width:\s*0/.test(css));
