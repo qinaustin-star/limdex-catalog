@@ -6,6 +6,8 @@
 A Chrome extension for catalog filters, saved setups, drop-detection criteria
 and export to the Rolimons desktop app.
 
+[Download extension](https://github.com/qinaustin-star/rolimons-extension/releases/latest)
+
 ![Export popup](docs/screenshots/popup.png)
 
 *Example data. [More screenshots](docs/screenshots.md).*
@@ -19,7 +21,7 @@ and export to the Rolimons desktop app.
 
 ## Install
 
-1. Clone/download this repository, or run [Package extension](https://github.com/qinaustin-star/rolimons-extension/actions/workflows/package.yml) and download its artifact.
+1. Download the extension ZIP from [Releases](https://github.com/qinaustin-star/rolimons-extension/releases/latest).
 2. Extract into a folder named `Rolimons Extension`.
 3. Open `chrome://extensions`, enable **Developer mode**, then **Load unpacked**.
 4. Select that folder and reload the Rolimons catalog page.

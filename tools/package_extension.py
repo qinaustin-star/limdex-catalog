@@ -10,7 +10,7 @@ FILES=('manifest.json','bridge.js','content.js','deals_uncap.js','profile.js',
 out=ROOT/'build/rolimons-extension.zip'
 out.parent.mkdir(exist_ok=True)
 package=out.parent/'rolimons-extension'
-expected=set(FILES)|{'README.txt'}
+expected=set(FILES)|{'README.txt','ATTRIBUTION.txt'}
 if package.exists():
     unexpected=[p for p in package.rglob('*') if p.is_file() and p.relative_to(package).as_posix() not in expected]
     if unexpected:raise RuntimeError('Package folder contains unexpected files; use a clean build directory')
@@ -19,6 +19,7 @@ for name in FILES:
     source=ROOT/name
     if not source.is_file():raise FileNotFoundError(name)
     shutil.copyfile(source,package/name)
+shutil.copyfile(ROOT/'docs/attribution.md',package/'ATTRIBUTION.txt')
 (package/'README.txt').write_text(
     'Extract into a folder named Rolimons Extension. Open chrome://extensions, '
     'enable Developer mode, then Load unpacked and select that folder.\n'
