@@ -1,4 +1,4 @@
-# Rolimons Catalog Custom Filters
+# Catalog Extension for Rolimons
 
 [![Checks](https://img.shields.io/badge/Checks-GitHub_Actions-2088FF)](https://github.com/qinaustin-star/rolimons-extension/actions)
 ![Chrome](https://img.shields.io/badge/Chrome-Manifest_V3-4285F4) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -6,7 +6,7 @@
 A Chrome extension for catalog filters, saved setups, drop-detection criteria
 and export to the Rolimons desktop app.
 
-[Download extension](https://github.com/qinaustin-star/rolimons-extension/releases/latest)
+[Download extension](https://github.com/qinaustin-star/rolimons-extension/releases/latest) · [Trading Ecosystem](https://github.com/qinaustin-star/trading-ecosystem)
 
 ![Export popup](docs/screenshots/popup.png)
 
