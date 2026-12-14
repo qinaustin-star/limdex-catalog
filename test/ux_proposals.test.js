@@ -207,12 +207,12 @@ test('popup.html carries the approved labels and grouping without helper copy', 
   const html = read('popup.html');
   for (const s of [
     'aria-label="ID preview"',
-    'Stage in Rolimons App',
+    'Stage in Limdex Market',
     '<textarea id="set-tiers" rows="3"',
     'Save thresholds',
     '>Back</button>',
-    'title="Stage in Rolimons App"',
-    'aria-label="Stage in Rolimons App"',
+    'title="Stage in Limdex Market"',
+    'aria-label="Stage in Limdex Market"',
     '>Stage</button>',
     'Open Rolimons Catalog.',
   ]) assert.ok(html.includes(s), 'popup.html contains: ' + s);

@@ -1,12 +1,12 @@
-# Catalog Extension for Rolimons
+# Limdex Catalog
 
 [![Checks](https://img.shields.io/badge/Checks-GitHub_Actions-2088FF)](https://github.com/qinaustin-star/rolimons-extension/actions)
 ![Chrome](https://img.shields.io/badge/Chrome-Manifest_V3-4285F4) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A Chrome extension for catalog filters, saved setups, drop-detection criteria
-and export to the Rolimons desktop app.
+and export to Limdex Market.
 
-[Download extension](https://github.com/qinaustin-star/rolimons-extension/releases/latest) · [Trading Ecosystem](https://github.com/qinaustin-star/trading-ecosystem)
+[Download extension](https://github.com/qinaustin-star/rolimons-extension/releases/latest) · [Limdex](https://github.com/qinaustin-star/trading-ecosystem)
 
 ![Export popup](docs/screenshots/popup.png)
 
@@ -40,7 +40,7 @@ python tools/package_extension.py
 [Architecture](docs/architecture.md) · [Commit history](https://github.com/qinaustin-star/rolimons-extension/commits/main/)
 · [Issues](https://github.com/qinaustin-star/rolimons-extension/issues)
 
-Part of [Trading Ecosystem](https://github.com/qinaustin-star/trading-ecosystem).
-This is separate from Trade Bot's credential-sync extension.
+Part of [Limdex](https://github.com/qinaustin-star/trading-ecosystem).
+The optional Credential Sync extension ships separately with Limdex Trades.
 
 [Attribution](docs/attribution.md) · [Security](SECURITY.md) · [MIT license](LICENSE)

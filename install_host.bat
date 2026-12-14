@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-echo === Rolimons Extension App-Export native host installer ===
+echo === Limdex Catalog native host installer ===
 echo.
 echo 1. Open chrome://extensions
 echo 2. Enable Developer mode, Load unpacked -^> select this "Rolimons Extension" folder
@@ -21,7 +21,7 @@ set "RUNNER=%~dp0run_host.bat"
 > "%MANIFEST%" (
     echo {
     echo   "name": "rolimons_sync",
-    echo   "description": "Rolimons Extension App Export sync",
+    echo   "description": "Limdex Catalog export to Limdex Market",
     echo   "path": "%RUNNER:\=\\%",
     echo   "type": "stdio",
     echo   "allowed_origins": [ "chrome-extension://%EXT_ID%/" ]
