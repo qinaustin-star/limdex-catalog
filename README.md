@@ -8,15 +8,22 @@ Filter the Rolimon’s catalog in Chrome, save setups and export matching IDs. N
 
 ## Verify a download
 
-[Private releases](https://github.com/qinaustin-star/rolimons-extension/releases) require repository access. Check that the owner and repository match `qinaustin-star/rolimons-extension`. Compare the exact filename and tag, then run `Get-FileHash -Algorithm SHA256 .\rolimons-extension.zip` in PowerShell. Match the entire digest to the one published for that ZIP before extraction. Stop on a mismatch. A fork or a local build has its own provenance. A checksum alone does not authenticate the publisher.
+[Private releases](https://github.com/qinaustin-star/rolimons-extension/releases) require repository access. Check that the owner and repository match `qinaustin-star/rolimons-extension`. Compare the exact filename and tag, then run `Get-FileHash -Algorithm SHA256 .\rolimons-extension.zip` in PowerShell. On macOS use `shasum -a 256 rolimons-extension.zip` or on Linux use `sha256sum rolimons-extension.zip`. Match the entire digest to the one published for that ZIP before extraction. Stop on a mismatch. A fork or a local build has its own provenance. A checksum alone does not authenticate the publisher.
 
 ## Install in Chrome
 
 1. Extract into a fresh folder. The private v1.2.2 ZIP already contains `Rolimons Extension`. For a flat source build, use that name for the folder you create. On `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
 2. Reload the Rolimon’s catalog. Set **Custom Filters**, open the extension and check the ID preview. Choose **Copy** or **Download**.
-3. For optional Windows staging, place the extension beside `Rolimons Ecosystem`, set up Python 3 and run `install_host.bat` with Chrome’s assigned ID. **Stage** writes to Market. In **Adurite Deals → Extension**, choose **Load staged items** to apply the list.
 
-The v1.2.2 installer attempts registration for several browsers and machine-wide locations. Prefer the current source installer for current-user Chrome registration. Catalog does not need Credential Sync. See [permissions and removal](SECURITY.md).
+## Optional Windows staging
+
+The old v1.2.2 installer attempts registration for several browsers and machine-wide locations. For current-user Chrome registration, [build the current source](#build-and-test) and check that the extracted folder includes both `register_host.py` and `uninstall_host.bat`.
+
+1. Place `Rolimons Extension` beside `Rolimons Ecosystem` before loading this build in Chrome. Moving it can change its assigned ID.
+2. With Python 3.12 on PATH, run `install_host.bat` from that folder with its assigned ID. Restart Chrome and reload the catalog.
+3. **Stage** writes a pending list to Market. In **Adurite Deals → Extension**, choose **Load staged items** to apply it.
+
+Catalog does not need Credential Sync. See [permissions and removal](SECURITY.md).
 
 ## Build and test
 
