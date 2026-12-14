@@ -19,3 +19,4 @@ jobs:
           python -c "import ast,pathlib; [ast.parse(p.read_text(encoding='utf-8-sig')) for p in pathlib.Path('.').glob('*.py')]"
       - name: Extension checks
         run: node --test test/ux_proposals.test.js
+      - run: python -m unittest discover -s test

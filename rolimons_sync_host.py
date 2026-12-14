@@ -43,8 +43,9 @@ def config_paths():
     root = app_root()
     dist_cfg = os.path.join(root, "dist", "data", "config.json")
     src_cfg = os.path.join(root, "data", "config.json")
+    # The packaged app may receive an export before its first settings save.
     targets = []
-    if os.path.isfile(dist_cfg):
+    if os.path.isfile(dist_cfg) or os.path.isfile(os.path.join(root, "dist", "RolimonsApp.exe")):
         targets.append(dist_cfg)
     if os.path.isfile(src_cfg):
         targets.append(src_cfg)
