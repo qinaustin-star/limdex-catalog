@@ -12,11 +12,11 @@ Filter the Rolimon’s catalog in Chrome, save setups and export matching IDs. N
 
 ## Install in Chrome
 
-1. Extract to `Rolimons Extension`. On `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
+1. Extract into a fresh folder. The private v1.2.2 ZIP already contains `Rolimons Extension`. For a flat source build, use that name for the folder you create. On `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
 2. Reload the Rolimon’s catalog. Set **Custom Filters**, open the extension and check the ID preview. Choose **Copy** or **Download**.
 3. For optional Windows staging, place the extension beside `Rolimons Ecosystem`, set up Python 3 and run `install_host.bat` with Chrome’s assigned ID. **Stage** writes to Market. In **Adurite Deals → Extension**, choose **Load staged items** to apply the list.
 
-Catalog does not need Credential Sync. See [permissions and removal](SECURITY.md).
+The v1.2.2 installer attempts registration for several browsers and machine-wide locations. Prefer the current source installer for current-user Chrome registration. Catalog does not need Credential Sync. See [permissions and removal](SECURITY.md).
 
 ## Build and test
 
