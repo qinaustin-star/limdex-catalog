@@ -1,30 +1,55 @@
-"""Create an unpacked-extension ZIP from an explicit source allowlist."""
-from pathlib import Path
+"""Create an unpacked Chrome extension from an explicit source allowlist."""
+import json
 import shutil
-import zipfile
 
-ROOT=Path(__file__).resolve().parents[1]
-FILES=('manifest.json','bridge.js','content.js','deals_uncap.js','profile.js',
-       'icon16.png','icon32.png','icon48.png','icon128.png','palette.css',
-       'popup.html','popup.css','popup.js','scrollbars.css','Values.txt',
-       'rolimons_sync_host.py','install_host.bat','run_host.bat','LICENSE')
-out=ROOT/'build/rolimons-extension.zip'
-out.parent.mkdir(exist_ok=True)
-package=out.parent/'rolimons-extension'
-expected=set(FILES)|{'README.txt','ATTRIBUTION.txt'}
-if package.exists():
-    unexpected=[p for p in package.rglob('*') if p.is_file() and p.relative_to(package).as_posix() not in expected]
-    if unexpected:raise RuntimeError('Package folder contains unexpected files; use a clean build directory')
-package.mkdir(exist_ok=True)
-for name in FILES:
-    source=ROOT/name
-    if not source.is_file():raise FileNotFoundError(name)
-    shutil.copyfile(source,package/name)
-shutil.copyfile(ROOT/'docs/attribution.md',package/'ATTRIBUTION.txt')
-(package/'README.txt').write_text(
-    'Extract into a folder named Rolimons Extension. Open chrome://extensions, '
-    'enable Developer mode, then Load unpacked and select that folder.\n'
-    'Optional desktop export host setup: https://github.com/qinaustin-star/rolimons-extension\n',encoding='utf-8')
-with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as archive:
-    for name in sorted(expected):archive.write(package/name,name)
-print(out.name)
+from release_files import ROOT, check_path, git, inventory, revision, write_archive
+
+FILES = (
+    "manifest.json", "bridge.js", "content.js", "deals_uncap.js", "profile.js",
+    "icon16.png", "icon32.png", "icon48.png", "icon128.png", "palette.css",
+    "popup.html", "popup.css", "popup.js", "scrollbars.css", "Values.txt",
+    "rolimons_sync_host.py", "install_host.bat", "uninstall_host.bat", "run_host.bat",
+    "register_host.py", "LICENSE",
+)
+
+
+def package():
+    source = revision()
+    out = ROOT / "build/rolimons-extension.zip"
+    check_path(out.parent)
+    folder = out.with_suffix("")
+    folder.mkdir(parents=True, exist_ok=True)
+    expected = set(FILES) | {"README.txt", "ATTRIBUTION.txt"}
+    if inventory(folder) - expected - {"BUILD.json", "SHA256SUMS.txt"}:
+        raise RuntimeError("Package folder contains unexpected files. Use a clean build directory.")
+    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    if (set(manifest["permissions"]) != {"activeTab", "nativeMessaging", "storage"}
+            or any(manifest.get(key) for key in ("host_permissions", "optional_host_permissions",
+                                                "optional_permissions", "externally_connectable"))):
+        raise RuntimeError("Review the extension permission changes before packaging")
+    tracked = set(git("ls-files").splitlines())
+    for name in FILES:
+        check_path(ROOT / name)
+        if name not in tracked:
+            raise RuntimeError(f"Untracked package input: {name}")
+        shutil.copyfile(ROOT / name, folder / name)
+    shutil.copyfile(ROOT / "docs/attribution.md", folder / "ATTRIBUTION.txt")
+    (folder / "README.txt").write_text(
+        "Limdex Catalog for Chrome\n\n"
+        "Verify the ZIP hash and source commit before installing. Extract into Rolimons Extension.\n"
+        "Open chrome://extensions, enable Developer mode, choose Load unpacked and select this folder.\n"
+        "Reload the Rolimons catalog. Copy and Download work without the desktop app.\n\n"
+        "Optional Windows staging requires Python 3.12 on PATH. Place Rolimons Extension beside\n"
+        "Rolimons Ecosystem and run install_host.bat with your extension ID from Chrome.\n"
+        "Restart Chrome. Stage saves IDs and filters. Load staged items in Market to apply IDs.\n"
+        "To remove the current-user Chrome host, run uninstall_host.bat before deleting this folder.\n"
+        "Credential Sync is a separate extension. See LICENSE and ATTRIBUTION.txt.\n",
+        encoding="utf-8")
+    write_archive(folder, expected, out, {
+        **source, "product": manifest["name"], "version": manifest["version"],
+        "version_name": manifest.get("version_name"), "platform": "Chrome MV3",
+    })
+
+
+if __name__ == "__main__":
+    package()

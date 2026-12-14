@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Limdex Catalog",
-  "version": "1.2.2",
+  "version": "1.2.3",
+  "version_name": "1.2.3 candidate",
   "description": "Adds custom filters (Upmark %, copies, sellers, drop detection) and item export to the Rolimons catalog page.",
   "permissions": ["activeTab", "nativeMessaging", "storage"],
   "icons": {"16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png"},
