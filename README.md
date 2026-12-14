@@ -1,46 +1,31 @@
 # Limdex Catalog
 
-[![Checks](https://img.shields.io/badge/Checks-GitHub_Actions-2088FF)](https://github.com/qinaustin-star/rolimons-extension/actions)
-![Chrome](https://img.shields.io/badge/Chrome-Manifest_V3-4285F4) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+Filter the Rolimon’s catalog in Chrome, save setups and export matching IDs. No desktop app is required.
 
-A Chrome extension for catalog filters, saved setups, drop-detection criteria
-and export to Limdex Market.
+![Preview of item IDs before export](docs/screenshots/popup.png)
 
-[Download extension](https://github.com/qinaustin-star/rolimons-extension/releases/latest) · [Limdex](https://github.com/qinaustin-star/trading-ecosystem)
+[More offline examples](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Limdex projects](https://github.com/qinaustin-star/trading-ecosystem)
 
-![Export popup](docs/screenshots/popup.png)
+## Verify a download
 
-*Example data. [More screenshots](docs/screenshots.md).*
+[Private releases](https://github.com/qinaustin-star/rolimons-extension/releases) require repository access. Check that the owner and repository match `qinaustin-star/rolimons-extension`. Compare the exact filename and tag, then run `Get-FileHash -Algorithm SHA256 .\rolimons-extension.zip` in PowerShell. Match the entire digest to the one published for that ZIP before extraction. Stop on a mismatch. A fork or a local build has its own provenance. A checksum alone does not authenticate the publisher.
 
-## Features
+## Install in Chrome
 
-- Filter by upmark, copies, hoarding, sellers and owners.
-- Save setups and configure drop-detection tiers/tolerances.
-- Copy or download filtered item IDs.
-- Stage IDs/filter settings in the desktop app through native messaging.
+1. Extract to `Rolimons Extension`. On `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
+2. Reload the Rolimon’s catalog. Set **Custom Filters**, open the extension and check the ID preview. Choose **Copy** or **Download**.
+3. For optional Windows staging, place the extension beside `Rolimons Ecosystem`, set up Python 3 and run `install_host.bat` with Chrome’s assigned ID. **Stage** writes to Market. In **Adurite Deals → Extension**, choose **Load staged items** to apply the list.
 
-## Install
+Catalog does not need Credential Sync. See [permissions and removal](SECURITY.md).
 
-1. Download the extension ZIP from [Releases](https://github.com/qinaustin-star/rolimons-extension/releases/latest).
-2. Extract into a folder named `Rolimons Extension`.
-3. Open `chrome://extensions`, enable **Developer mode**, then **Load unpacked**.
-4. Select that folder and reload the Rolimons catalog page.
+## Build and test
 
-For desktop staging, place it beside `Rolimons Ecosystem`, copy Chrome's
-assigned extension ID, and run `install_host.bat`. Filtering and copy/download
-work without the optional native host. Staging does not apply the export yet.
+Run these commands in the repository root with Node.js 22 or newer and Python 3.12. The packager writes `build/rolimons-extension.zip`.
 
-## Development
-
-```text
+```powershell
 node --test test/ux_proposals.test.js
+python -m unittest discover -s test
 python tools/package_extension.py
 ```
 
-[Architecture](docs/architecture.md) · [Commit history](https://github.com/qinaustin-star/rolimons-extension/commits/main/)
-· [Issues](https://github.com/qinaustin-star/rolimons-extension/issues)
-
-Part of [Limdex](https://github.com/qinaustin-star/trading-ecosystem).
-The optional Credential Sync extension ships separately with Limdex Trades.
-
-[Attribution](docs/attribution.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+[History](https://github.com/qinaustin-star/rolimons-extension/commits/main/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party terms](docs/attribution.md)

@@ -1,15 +1,17 @@
-# Security and private data
+# Report a security concern
 
-Do not commit runtime configuration, browser cookies, API keys, TOTP
-secrets, Discord credentials, webhooks, account inventories, recipient
-lists or application logs. Runtime folders are excluded by .gitignore.
+Use the repository’s **Security** tab and **Report a vulnerability** if available. Otherwise contact the maintainer through an established private channel. If neither is available, wait for a private channel. Do not put sensitive details in issues, discussions or pull requests.
 
-Run tests in disposable copies with blank configuration. Dry-run trading
-is not an offline mode: production startup and preparation can still
-contact external services. Screenshot fixtures use simulated responses.
+Include the affected version or commit, platform, observed impact and steps using synthetic data. Remove account names, file paths, tokens, private URLs and metadata from images. Never attach settings, session files, raw logs, real trades or recipient lists. If access may have leaked, stop affected services, revoke sessions and rotate the exposed secrets at their providers. Deleting a file leaves earlier copies intact.
 
-If a credential has been uploaded, revoke or rotate it. Deleting the
-current file does not remove it from existing Git history.
+## Limdex Catalog data boundaries
 
-Report security concerns privately to the repository owner. Do not post
-credentials or personal account data in issues or pull requests.
+Content scripts run on matching Rolimon’s catalog, deals and player pages. The website sees normal page requests. Page scripts can read site-local filter setups and hidden item IDs. Chrome extension storage holds preferences such as thresholds. Keep copied or downloaded ID lists private.
+
+In this source version the popup uses temporary active-tab access, extension storage and native messaging. **Stage** sends IDs and filters to the optional local Market host. It can change both source and packaged settings. The older v1.2.2 ZIP requests broader tabs access and its installer may register with additional browsers. This extension has no cookie permission. Credential Sync is a separate Trades helper.
+
+To remove Catalog, remove it in Chrome and run `uninstall_host.bat` if you installed the current host. Check earlier browser registrations separately. Clear Rolimon’s site storage if you want to remove saved filters (this can also sign you out). Remove unwanted exports, staged data in Market and host logs separately.
+
+## Testing and releases
+
+Use disposable copies with blank settings, mock responses and external traffic blocked from startup. Treat executable files from forks as independent builds. Confirm the project owner, repository, release tag and ZIP digest through the official project links. A matching hash alone cannot identify a publisher.

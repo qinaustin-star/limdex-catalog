@@ -1,0 +1,10 @@
+{
+  "capture_date": "2026-12-14",
+  "mode": "offline synthetic data",
+  "sha256": {
+    "popup.png": "5172c95b70e020b183c3545cea5a37b0f0e434e2e87c366943e6f5d3791d6ca1",
+    "comma-list.png": "d91a2332198738f63a5f1bb78fa424f95841577e148d3c628eaa32f0a6220863",
+    "drop-settings.png": "4deb4edf8353299bb862c0179b956b6c9dd219ddf07b851d1f53425396b426ee",
+    "filters.png": "89f0116fb869bcaaa7a935269f2f75056cb1706e02489a0d632b4b7e46ca6625"
+  }
+}
