@@ -47,3 +47,32 @@ class StagingTests(unittest.TestCase):
             cfg = json.loads(path.read_text())["adurite"]
             self.assertEqual(cfg["snipe_item_ids"], [item])
             self.assertEqual(cfg["pending_app_export"]["ids"], [12, 33])
+
+    def test_malformed_id_input_does_not_modify_data(self):
+        self.assertFalse(host.handle_message(b'{"snipe_item_ids":123}')["ok"])
+        self.assertFalse(self.source.exists())
+        self.assertFalse(self.package.exists())
+
+    def test_failed_update_does_not_leave_a_config_copy(self):
+        self.source.parent.mkdir()
+        self.source.write_text('{"marker":"original"}')
+        with patch.object(host.os, "replace", side_effect=PermissionError("locked")):
+            result = host.handle_message(b'{"snipe_item_ids":[101]}')
+        self.assertFalse(result["ok"])
+        self.assertNotIn(str(self.source), result["error"])
+        self.assertEqual(list(self.source.parent.iterdir()), [self.source])
+        self.assertEqual(json.loads(self.source.read_text()), {"marker": "original"})
+
+
+class LocationTests(unittest.TestCase):
+    def test_missing_sibling_never_targets_a_parent_installation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp) / "Rolimons Ecosystem"
+            extension = Path(temp) / "new" / "Rolimons Extension"
+            parent.mkdir()
+            extension.mkdir(parents=True)
+            with patch.object(host, "HOST_DIR", str(extension)):
+                response = host.handle_message(b'{"snipe_item_ids":[101]}')
+            self.assertFalse(response["ok"])
+            self.assertFalse(list(parent.iterdir()))
+            self.assertFalse((extension.parent / "Rolimons Ecosystem").exists())
