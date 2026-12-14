@@ -624,3 +624,48 @@ test('invalid thresholds and failed writes never get a saved receipt', async () 
   assert.match(els['settings-status'].textContent, /Could not save/);
   assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500');
 });
+
+function loadBridgeTransport() {
+  const listeners = new Set(), timers = new Map();
+  let receive, nextTimer = 0;
+  const window = {
+    addEventListener(type, fn) { if (type === 'message') listeners.add(fn); },
+    removeEventListener(type, fn) { if (type === 'message') listeners.delete(fn); },
+    postMessage() {},
+  };
+  vm.runInNewContext(read('bridge.js'), {
+    window, localStorage: makeLocalStorage(),
+    chrome: {
+      runtime: { onMessage: { addListener(fn) { receive = fn; } } },
+      storage: { local: { get(key, callback) { callback({}); } },
+        onChanged: { addListener() {} } },
+    },
+    setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; },
+    clearTimeout(id) { timers.delete(id); },
+  });
+  const responses = [];
+  assert.strictEqual(receive({ type: 'RCF_EXPORT_REQUEST' }, {},
+    response => responses.push(JSON.parse(JSON.stringify(response)))), true);
+  return {
+    responses,
+    reply(data) { for (const listener of [...listeners]) listener({ source: window, data }); },
+    expire() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
+  };
+}
+
+test('bridge transport preserves exported IDs and filter settings for native staging', () => {
+  const bridge = loadBridgeTransport();
+  const filters = { rcf_premium_min: '5', rcf_premium_max: '100' };
+  bridge.reply({ type: 'RCF_EXPORT_RESPONSE', ids: [101, 202], filters });
+  assert.deepStrictEqual(bridge.responses, [{ ids: [101, 202], filters }]);
+  bridge.expire();
+  assert.strictEqual(bridge.responses.length, 1);
+});
+
+test('bridge transport reports a catalog timeout once and ignores a late reply', () => {
+  const bridge = loadBridgeTransport();
+  bridge.expire();
+  assert.deepStrictEqual(bridge.responses, [{ error: 'timeout' }]);
+  bridge.reply({ type: 'RCF_EXPORT_RESPONSE', ids: [101], filters: {} });
+  assert.strictEqual(bridge.responses.length, 1);
+});
