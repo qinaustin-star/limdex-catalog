@@ -676,3 +676,56 @@ test('bridge transport reports a catalog timeout once and ignores a late reply',
   bridge.reply({ type: 'RCF_EXPORT_RESPONSE', ids: [101], filters: {} });
   assert.strictEqual(bridge.responses.length, 1);
 });
+
+function loadPresence() {
+  const messages = [], alarms = new Map(), events = {};
+  const event = type => ({ addListener(fn) { events[type] = fn; } });
+  const manifest = JSON.parse(read('manifest.json'));
+  assert.deepStrictEqual(manifest.background, {service_worker: 'presence.js'});
+  assert.deepStrictEqual(manifest.permissions.slice().sort(), ['activeTab', 'alarms', 'nativeMessaging', 'storage']);
+  assert.strictEqual(manifest.host_permissions, undefined);
+  assert.strictEqual(manifest.optional_host_permissions, undefined);
+  vm.runInNewContext(read(manifest.background.service_worker), {
+    chrome: {
+      runtime: {onInstalled: event('install'), onStartup: event('startup')},
+      alarms: {
+        create(name, options) { alarms.set(name, {...options}); },
+        onAlarm: event('tick'),
+      },
+    },
+    AbortSignal: {timeout: ms => ms},
+    async fetch(url, options) {
+      messages.push({url, ...options});
+      if (messages.length === 1) throw new Error('Market is closed');
+    },
+  });
+  return {messages, alarms, events};
+}
+
+test('Catalog signals availability on install and restart with one recurring alarm', async () => {
+  const {alarms, messages, events} = loadPresence();
+  assert.strictEqual(messages.length, 0);
+  await events.install();
+  assert.strictEqual(messages.length, 1);
+  assert.deepStrictEqual([...alarms], [['limdex-presence', {periodInMinutes: 1}]]);
+  await events.startup();
+  await events.tick({name: 'unrelated'});
+  assert.strictEqual(messages.length, 2);
+  assert.strictEqual(alarms.size, 1);
+});
+
+test('a failed presence signal waits for the next tick and sends only a fixed local message', async () => {
+  const {messages, events} = loadPresence();
+  await events.startup();
+  assert.strictEqual(messages.length, 1);
+  await events.tick({name: 'limdex-presence'});
+  assert.strictEqual(messages.length, 2);
+  for (const message of messages) {
+    assert.deepStrictEqual(message, {
+      url: 'http://127.0.0.1:5100/api/extensions/presence/catalog',
+      method: 'POST', body: 'limdex-presence-v1',
+      credentials: 'omit', redirect: 'error', cache: 'no-store',
+      referrerPolicy: 'no-referrer', signal: 3000,
+    });
+  }
+});

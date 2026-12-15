@@ -32,13 +32,17 @@ Compare all 64 hexadecimal characters before extracting. Check that `commit` in 
 1. Extract the ZIP into a new `Rolimons Extension` folder outside the checkout. On `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
 2. Reload the Rolimon’s catalog. Set **Custom Filters**, open the extension and check the ID preview. Choose **Copy** or **Download**.
 
+If you use Limdex Market, open **Settings → Extensions** to check the connection. While Chrome is running, Catalog sends a [local availability signal](SECURITY.md#limdex-catalog-data-boundaries) about once a minute. Market shows **Adurite Deals → Catalog** when it detects Catalog or has staged items. You can still review saved items after you close Chrome.
+
 ## Optional Windows staging
+
+Detection works without a staging host. To send items from Chrome to Market, set up the host separately.
 
 The old v1.2.2 installer attempts registration for several browsers and machine-wide locations. For current-user Chrome registration, [build the current source](#build-and-test) and check that the extracted folder includes both `register_host.py` and `uninstall_host.bat`.
 
 1. Place `Rolimons Extension` beside `Rolimons Ecosystem` before loading this build in Chrome. Moving it can change its assigned ID.
 2. With Python 3.12 on PATH, run `install_host.bat` from that folder with its assigned ID. Restart Chrome and reload the catalog.
-3. **Stage** writes a pending list to Market. In **Adurite Deals → Extension**, choose **Load staged items** to apply it.
+3. **Stage** writes a pending list to Market. In **Adurite Deals → Catalog**, choose **Load staged items** to apply it.
 
 Catalog does not need Credential Sync. See [permissions and removal](SECURITY.md).
 

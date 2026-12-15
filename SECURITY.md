@@ -8,6 +8,8 @@ Include the affected version or commit, platform, observed impact and steps usin
 
 Content scripts run on matching Rolimon’s catalog, deals and player pages. The website sees normal page requests. Page scripts can read site-local filter setups and hidden item IDs. Chrome extension storage holds preferences such as thresholds. Keep copied or downloaded ID lists private.
 
+Catalog uses Chrome’s `alarms` permission to signal availability to Market on this computer. While Chrome is running, the extension sends a fixed message to `http://127.0.0.1:5100/api/extensions/presence/catalog` on install, update, startup and about once a minute. Chrome includes the extension origin. Any local process listening on this port can receive the signal. It contains no cookies, item IDs, filters or page URLs. Disable Catalog in Chrome to stop the signal.
+
 In this source version the popup uses temporary active-tab access, extension storage and native messaging. **Stage** sends IDs and filters to the optional local Market host. It can change both source and packaged settings. The older v1.2.2 ZIP requests broader tabs access and its installer may register with additional browsers. This extension has no cookie permission. Credential Sync is a separate Trades helper.
 
 To remove Catalog, remove it in Chrome and run `uninstall_host.bat` if you installed the current host. Check earlier browser registrations separately. Clear Rolimon’s site storage if you want to remove saved filters (this can also sign you out). Remove unwanted exports, staged data in Market and host logs separately.
