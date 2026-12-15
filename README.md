@@ -4,15 +4,32 @@ Filter the Rolimon’s catalog in Chrome, save setups and export matching IDs. N
 
 ![Preview of item IDs before export](docs/screenshots/popup.png)
 
-[More offline examples](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Limdex projects](https://github.com/qinaustin-star/trading-ecosystem)
+[More offline examples](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Limdex projects](https://github.com/qinaustin-star/limdex)
 
-## Verify a download
+## Verify the source and ZIP
 
-[Private releases](https://github.com/qinaustin-star/rolimons-extension/releases) require repository access. Check that the owner and repository match `qinaustin-star/rolimons-extension`. Compare the exact filename and tag, then run `Get-FileHash -Algorithm SHA256 .\rolimons-extension.zip` in PowerShell. On macOS use `shasum -a 256 rolimons-extension.zip` or on Linux use `sha256sum rolimons-extension.zip`. Match the entire digest to the one published for that ZIP before extraction. Stop on a mismatch. A fork or a local build has its own provenance. A checksum alone does not authenticate the publisher.
+Build Catalog from source to inspect the extension before loading it in Chrome. With repository access, check the owner and project against `qinaustin-star/limdex-catalog`. Start in an empty folder and save the commit ID.
+
+```powershell
+git clone https://github.com/qinaustin-star/limdex-catalog.git "Rolimons Extension"
+Set-Location -LiteralPath "Rolimons Extension"
+git rev-parse HEAD
+```
+
+Follow the instructions below to [build the extension](#build-and-test). In PowerShell, run these commands from the checkout where you built the ZIP.
+
+```powershell
+(Get-FileHash -Algorithm SHA256 .\build\rolimons-extension.zip).Hash
+Get-Content -LiteralPath .\build\rolimons-extension.zip.sha256
+```
+
+On macOS, run `shasum -a 256 build/rolimons-extension.zip`. On Linux, use `sha256sum build/rolimons-extension.zip`. Compare the result with `build/rolimons-extension.zip.sha256`.
+
+Compare all 64 hexadecimal characters before extracting. Check that `commit` in the extracted `BUILD.json` matches the revision you built. Stop if either check fails. A matching hash alone cannot identify the publisher.
 
 ## Install in Chrome
 
-1. Extract into a fresh folder. The private v1.2.2 ZIP already contains `Rolimons Extension`. For a flat source build, use that name for the folder you create. On `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
+1. Extract the ZIP into a new `Rolimons Extension` folder outside the checkout. On `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
 2. Reload the Rolimon’s catalog. Set **Custom Filters**, open the extension and check the ID preview. Choose **Copy** or **Download**.
 
 ## Optional Windows staging
@@ -35,4 +52,4 @@ python -m unittest discover -s test
 python tools/package_extension.py
 ```
 
-[History](https://github.com/qinaustin-star/rolimons-extension/commits/main/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party terms](docs/attribution.md)
+[History](https://github.com/qinaustin-star/limdex-catalog/commits/main/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party terms](docs/attribution.md)

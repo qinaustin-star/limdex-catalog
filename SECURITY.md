@@ -14,4 +14,4 @@ To remove Catalog, remove it in Chrome and run `uninstall_host.bat` if you insta
 
 ## Testing and releases
 
-Use disposable copies with blank settings, mock responses and external traffic blocked from startup. Treat executable files from forks as independent builds. Confirm the project owner, repository, release tag and ZIP digest through the official project links. A matching hash alone cannot identify a publisher.
+Use disposable copies with blank settings, mock responses and external traffic blocked from startup. Treat executable files from forks as independent builds. Check the owner and repository against the [source instructions](README.md#verify-the-source-and-zip). Compare the ZIP with its matching `.zip.sha256` file and the commit in `BUILD.json` with your checkout. A matching hash alone cannot identify a publisher.
