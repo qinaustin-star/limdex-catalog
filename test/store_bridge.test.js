@@ -13,7 +13,7 @@ const cfg = { tiers: [100, 500, 1000], price_ranges: [{ low: 0, high: 2500, tol:
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 function fixture({ pathname = '/catalog', config = cfg, consent = true, readStorage } = {}) {
-  const listeners = { message: new Set(), storage: new Set() };
+  const listeners = { message: new Set(), storage: new Set(), pagehide: new Set(), pageshow: new Set() };
   const replies = [], posts = [], writes = [], alerts = [], reads = [];
   let onRequest, onChange, timer, click, pressed = 'false';
   const button = {
@@ -72,6 +72,9 @@ function fixture({ pathname = '/catalog', config = cfg, consent = true, readStor
       for (const listener of [...listeners.message]) listener({ source: window, origin, data, ...extra });
     },
     change(changes, area = 'local') { onChange?.(changes, area); },
+    history(type, persisted = true) {
+      for (const listener of [...listeners[type]]) listener({ persisted, isTrusted: true });
+    },
     setPressed(value) { pressed = String(value); },
     timeout() { timer?.(); },
     setup(items) {
@@ -222,6 +225,61 @@ test('revocation and setting changes win over delayed startup reads', async () =
     b.receive(check([sample]));
     assert.deepEqual(b.posts, revoke ? [] : [ready, result([])]);
   }
+});
+
+test('Back cannot export or evaluate rules after a frozen tab missed revocation', async () => {
+  for (const outcome of ['revoked', 'denied', 'event']) {
+    let resolve;
+    let saved = { rcfConsentV1: true, rcfDropCfg: cfg };
+    const b = fixture({ readStorage: () => saved });
+    await settle();
+    b.history('pageshow', false);
+    assert.equal(b.reads.length, 1);
+    b.setPressed(true);
+    b.receive(check([sample]));
+    assert.equal(b.request(), true);
+    b.history('pagehide');
+    assert.deepEqual(b.replies, [{ error: 'revoked' }]);
+    saved = new Promise(done => { resolve = done; });
+    b.history('pageshow');
+    assert.ok(!b.request());
+    b.receive(check([sample]));
+    if (outcome === 'event') {
+      b.change({ rcfConsentV1: { newValue: false } });
+      b.change({ rcfConsentV1: { newValue: true } });
+      resolve({ rcfConsentV1: true });
+    } else if (outcome === 'denied') resolve(Promise.reject(Error('storage unavailable')));
+    else resolve({ rcfConsentV1: false });
+    await settle();
+    saved = { rcfConsentV1: true, rcfDropCfg: cfg };
+    b.history('pageshow');
+    await settle();
+    assert.ok(!b.request());
+    assert.deepEqual(b.posts, [ready, result([42]), { type: 'RCF_EXPORT_REQUEST' }]);
+    assert.deepEqual(b.reads.at(-1), ['rcfConsentV1']);
+  }
+});
+
+test('Back refreshes changed rules once and ignores late reads from an earlier restore', async () => {
+  let resolve;
+  let saved = { rcfConsentV1: true, rcfDropCfg: cfg };
+  const b = fixture({ readStorage: () => saved });
+  await settle();
+  b.setPressed(true);
+  b.receive(check([sample]));
+  b.history('pagehide');
+  saved = new Promise(done => { resolve = done; });
+  b.history('pageshow');
+  b.history('pagehide');
+  saved = { rcfConsentV1: true, rcfDropCfg: { tiers: [100] } };
+  b.history('pageshow');
+  await settle();
+  resolve({ rcfConsentV1: false });
+  await settle();
+  assert.deepEqual(b.posts, [ready, result([42]), result([])]);
+  assert.equal(b.request(), true);
+  b.receive({ type: 'RCF_EXPORT_RESPONSE', ids: [42] });
+  assert.deepEqual(b.replies, [{ ids: [42] }]);
 });
 
 test('page toggle stays site-local, reloads, follows same partition and ignores late answers after Clear All', async () => {

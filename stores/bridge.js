@@ -9,6 +9,8 @@
   const pending = new Set();
   let revoked = false;
   let ready = false;
+  let initialized = false;
+  let generation = 0;
   let settingsChanged = false;
   let config;
   let catalog;
@@ -123,14 +125,22 @@
     showResults();
   }
 
-  function revoke() {
+  function pause() {
+    ++generation;
     ready = false;
+    config = result = undefined;
+    for (const finish of pending) finish({ error: 'revoked' });
+  }
+
+  function revoke() {
     revoked = true;
-    config = catalog = result = undefined;
+    pause();
+    catalog = undefined;
     api.storage.onChanged.removeListener(changed);
     chrome.runtime.onMessage.removeListener(exportIds);
     window.removeEventListener('message', readCatalog);
-    for (const finish of pending) finish({ error: 'revoked' });
+    window.removeEventListener('pagehide', hide, true);
+    window.removeEventListener('pageshow', restore, true);
   }
 
   function changed(changes, area) {
@@ -144,15 +154,44 @@
     }
   }
 
-  // A consent grant in an old tab must never bring a revoked bridge back.
+  // Frozen history entries can miss storage events. Suspend before freezing and
+  // check consent again before reading preferences on Back or Forward.
+  function hide(event) {
+    if (event.isTrusted && event.persisted) pause();
+  }
+
+  function restore(event) {
+    if (!event.isTrusted || !event.persisted || revoked) return;
+    pause();
+    activate(true);
+  }
+
+  async function activate(restoring) {
+    const current = generation;
+    settingsChanged = false;
+    try {
+      if (restoring) {
+        const choice = await api.storage.local.get(['rcfConsentV1']);
+        if (revoked || generation !== current) return;
+        if (choice.rcfConsentV1 !== true) return revoke();
+      }
+      const saved = await api.storage.local.get(['rcfConsentV1', 'rcfDropCfg']);
+      if (revoked || generation !== current) return;
+      if (saved.rcfConsentV1 !== true) return revoke();
+      if (!settingsChanged) config = settings(saved.rcfDropCfg);
+      ready = true;
+      if (initialized) return showResults();
+      initialized = true;
+      chrome.runtime.onMessage.addListener(exportIds);
+      window.addEventListener('message', readCatalog);
+      window.postMessage({ type: 'LIMDEX_FILTERS_READY' }, origin);
+    } catch {
+      if (generation === current) revoke();
+    }
+  }
+
   api.storage.onChanged.addListener(changed);
-  api.storage.local.get(['rcfConsentV1', 'rcfDropCfg']).then(saved => {
-    if (revoked) return;
-    if (saved.rcfConsentV1 !== true) return revoke();
-    if (!settingsChanged) config = settings(saved.rcfDropCfg);
-    chrome.runtime.onMessage.addListener(exportIds);
-    window.addEventListener('message', readCatalog);
-    ready = true;
-    window.postMessage({ type: 'LIMDEX_FILTERS_READY' }, origin);
-  }).catch(revoke);
+  window.addEventListener('pagehide', hide, true);
+  window.addEventListener('pageshow', restore, true);
+  activate(false);
 })();
