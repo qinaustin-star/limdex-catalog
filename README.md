@@ -10,7 +10,7 @@ Filter the Rolimon’s catalog, save setups and export matching item IDs. No des
 
 The [store builds](stores/BUILD.md) for desktop Chrome and Firefox filter the Rolimon’s catalog and export IDs. They run on the catalog page only. The only API permission is local storage. Both include saved setups, item exclusions and Drop Detection. **Clear** restores hidden items and switches off Drop Detection. Thresholds and the Drop Detection toggle apply across saved setups.
 
-Store builds omit Deals and player page changes, Market detection and Windows staging. Use one edition at a time. Allow catalog access and reload the [catalog](https://www.rolimons.com/catalog) after installing. Open **Custom Filters**, try **Min Sellers** of 5 and open the toolbar popup. If no items match, choose **Clear** and try again.
+Store builds omit Deals and player page changes, Market detection and Windows staging. Use one edition at a time. Open the toolbar popup and choose **Allow filtering**, then reload the [catalog](https://www.rolimons.com/catalog) after installing. **Not now** leaves filtering off. To withdraw permission, choose **Turn off** and reload open catalog tabs. Saved data stays in place. Neither store build runs in private windows. Open **Custom Filters**, try **Min Sellers** of 5 and open the toolbar popup. If no items match, choose **Clear** and try again.
 
 In **Configs**, enter a new name and press Enter or choose **Add**. Use **Save** next to a name to update it. **Load** restores that setup. **Remove** lets you hide items by clicking them. Select **Remove** again to follow item links normally. Choose **Clear** to reset the search and filters and show hidden items. Your named setups stay saved.
 

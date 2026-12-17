@@ -18,12 +18,13 @@ class StorePackages(unittest.TestCase):
                 files = build.payload(target)
                 self.assertEqual(set(files), {
                     "manifest.json", "bridge.js", "content.js", "popup.css", "popup.html",
-                    "popup.js", "icon16.png", "icon32.png", "icon48.png", "icon128.png",
+                    "popup.js", "consent.js", "icon16.png", "icon32.png", "icon48.png", "icon128.png",
                     "palette.css", "scrollbars.css", "Values.txt", "LICENSE", "ATTRIBUTION.txt",
                 })
                 manifest = json.loads(files["manifest.json"])
                 self.assertEqual(manifest["manifest_version"], 3)
                 self.assertEqual(manifest["permissions"], ["storage"])
+                self.assertEqual(manifest["incognito"], "not_allowed")
                 for key in ("background", "host_permissions", "optional_permissions",
                             "optional_host_permissions", "externally_connectable", "update_url"):
                     self.assertNotIn(key, manifest)
@@ -41,6 +42,23 @@ class StorePackages(unittest.TestCase):
                               b"127.0.0.1", b"activeTab", b"chrome.alarms", b"rcfSnapshotFilters",
                               b"document.cookie", b"nativeMessaging", b"eval(", b"new Function("]:
                     self.assertNotIn(token, body)
+
+    def test_privacy_boundary_for_both_store_packages(self):
+        for target in build.TARGETS:
+            files = build.payload(target)
+            self.assertIn(b'<script src="consent.js">', files["popup.html"])
+            self.assertNotIn(b'<script src="popup.js">', files["popup.html"])
+            self.assertIn(b'id="main-view" hidden', files["popup.html"])
+            for control in ("allow-filtering", "not-now", "turn-off"):
+                self.assertIn(f'id="{control}"'.encode(), files["popup.html"])
+            self.assertNotIn(b"rcf_drop_cfg", files["content.js"])
+            self.assertNotIn(b"rcfDropCfg", files["content.js"])
+            self.assertNotIn(b"localStorage.setItem", files["bridge.js"])
+            self.assertIn(b"rcfConsentV1", files["bridge.js"])
+            self.assertNotIn(b"// STORE_FILTERS", files["content.js"])
+            self.assertNotIn(b"// STORE_BRIDGE", files["bridge.js"])
+        with self.assertRaises(ValueError):
+            build.insert("a a", "a", "a")
 
     def test_store_specific_metadata(self):
         chrome = build.manifest("chrome")

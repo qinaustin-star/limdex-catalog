@@ -1,0 +1,10 @@
+#consent h1 { font-size: 16px; margin: 0; }
+#consent p { margin: 10px 0; }
+#allow-filtering {
+  border-color: var(--action-primary);
+  background: var(--action-primary);
+  color: var(--on-fill);
+}
+#allow-filtering:hover:not(:disabled) { background: var(--action-hover); }
+#turn-off { display: block; margin: 10px auto 0; background: transparent; color: var(--muted); }
+#access-status { text-align: center; }

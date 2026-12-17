@@ -1,6 +1,7 @@
 """Build readable, browser-only Catalog packages for the two desktop stores."""
 import argparse
 from hashlib import sha256
+from importlib.util import module_from_spec, spec_from_file_location
 from io import BytesIO
 import json
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
@@ -14,6 +15,9 @@ TARGETS = ("chrome", "firefox")
 SHARED = ("icon16.png", "icon32.png", "icon48.png", "icon128.png", "palette.css",
           "scrollbars.css", "Values.txt", "LICENSE")
 CATALOG = "https://www.rolimons.com/catalog*"
+STORE_INPUTS = ("stores/bridge.js", "stores/drop_build.py", "stores/drop_main.js",
+                "stores/start-main.js", "stores/start-bridge.js", "stores/consent.js",
+                "stores/consent.html", "stores/consent.css")
 
 
 def manifest(target):
@@ -24,6 +28,7 @@ def manifest(target):
     value.update(
         description="Filter the Rolimon’s catalog by price, copies, owners and sellers. Save filters and export matching item IDs.",
         permissions=["storage"],
+        incognito="not_allowed",
         content_scripts=[
             dict(matches=[CATALOG], js=[name], world=world, run_at="document_idle")
             for name, world in (("content.js", "MAIN"), ("bridge.js", "ISOLATED"))
@@ -59,6 +64,19 @@ def standalone(source, expected):
     return "".join(result)
 
 
+def insert(source, marker, value):
+    if source.count(marker) != 1:
+        raise ValueError(f"Missing or repeated store template marker: {marker}")
+    return source.replace(marker, value)
+
+
+def transform(content):
+    spec = spec_from_file_location("store_drop", ROOT / "stores/drop_build.py")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.transform(content)
+
+
 def payload(target):
     def text(name):
         return (ROOT / name).read_text(encoding="utf8")
@@ -70,12 +88,26 @@ def payload(target):
     if len(lines) != len(html.splitlines()) - 1:
         raise ValueError("Expected one staging button")
     css = text("popup.css").replace("#btn-app-export", "#btn-copy")
+    html = insert("".join(lines), '<div class="theme-picker">', '<div class="theme-picker" hidden>')
+    html = insert(html, 'id="btn-settings"', 'id="btn-settings" hidden')
+    html = insert(html, '<div class="body" id="main-view">',
+                  text("stores/consent.html") + '\n  <div class="body" id="main-view" hidden>')
+    html = insert(html, '  </div>\n\n  <div class="body" id="settings-view"',
+                  '    <button type="button" id="turn-off" aria-label="Turn off filtering">Turn off</button>\n'
+                  '    <span class="hint" role="status" id="access-status"></span>\n'
+                  '  </div>\n\n  <div class="body" id="settings-view"')
+    html = insert(html, '<script src="popup.js">', '<script src="consent.js">')
+    main = transform(standalone(text("content.js"), 4))
+    popup = insert(standalone(text("popup.js"), 4),
+                   "// bridge.js syncs rcfDropCfg into the page's localStorage as rcf_drop_cfg.)",
+                   "// Only the isolated script reads settings to compute the result.)")
     generated = {
         "manifest.json": json.dumps(manifest(target), ensure_ascii=False, indent=2) + "\n",
-        "popup.html": "".join(lines), "popup.css": css,
-        "popup.js": standalone(text("popup.js"), 4),
-        "content.js": standalone(text("content.js"), 4),
-        "bridge.js": text("stores/bridge.js"),
+        "popup.html": html, "popup.css": css + "\n" + text("stores/consent.css"),
+        "consent.js": text("stores/consent.js"),
+        "popup.js": popup,
+        "content.js": insert(text("stores/start-main.js"), "// STORE_FILTERS", main),
+        "bridge.js": insert(text("stores/start-bridge.js"), "// STORE_BRIDGE", text("stores/bridge.js")),
         "ATTRIBUTION.txt": text("docs/attribution.md"),
     }
     for name, source in generated.items():
@@ -104,7 +136,7 @@ def archive(files):
 def reviewer_sources():
     # No Git database, native host or dependency installation is needed to rebuild.
     names = (*SHARED, "manifest.json", "content.js", "popup.js", "popup.css", "popup.html",
-             "stores/bridge.js", "tools/package_stores.py", "tools/release_files.py",
+             *STORE_INPUTS, "tools/package_stores.py", "tools/release_files.py",
              "docs/attribution.md", "stores/BUILD.md")
     return {name: (ROOT / name).read_bytes() for name in names}
 
