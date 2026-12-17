@@ -334,11 +334,9 @@ if (localStorage.getItem('rcf_drop_enabled') === 'true') renderDropToggle(true);
 // rather than inventing our own color -- btn-danger already has a built-in
 // darker-red style for .active that matches its hover family.
 const deleteBtnWrapper = document.createElement('div');
-deleteBtnWrapper.style.position = 'absolute';
-deleteBtnWrapper.style.top = '50%';
-deleteBtnWrapper.style.right = '12px';
-deleteBtnWrapper.style.transform = 'translateY(-50%)';
-deleteBtnWrapper.style.zIndex = '10';
+// Keep the actions inside the responsive filter grid, clear of the site's navigation.
+deleteBtnWrapper.style.gridColumn = '-3 / -1';
+deleteBtnWrapper.style.justifyContent = 'flex-end';
 deleteBtnWrapper.style.display = 'flex';
 deleteBtnWrapper.style.gap = '6px';
 deleteBtnWrapper.innerHTML =
@@ -347,9 +345,7 @@ deleteBtnWrapper.innerHTML =
   '<button type="button" class="send_trade_button my-auto btn btn-danger shadow-none" style="padding-top: 5px; padding-bottom: 5px;" ' +
   'id="delete-mode-toggle" title="Delete mode" aria-pressed="false">Remove</button>';
 
-// Append into the top navbar itself.
-const navbar = document.querySelector('nav.navbar.bg-primary') || document.querySelector('nav.navbar') || document.body;
-navbar.appendChild(deleteBtnWrapper);
+controlGrid.appendChild(deleteBtnWrapper);
 
 // Delete mode toggle handler
 const deleteToggleBtn = document.getElementById('delete-mode-toggle');

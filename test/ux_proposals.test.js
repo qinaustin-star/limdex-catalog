@@ -415,6 +415,13 @@ test('EU-15: captioned inputs, native named buttons, collapse target, no custom 
   assert.ok(!src.includes(':focus-visible'), 'site focus treatment left to the page');
 });
 
+test('catalog actions stay in the filter grid and leave site navigation alone', () => {
+  const src = read('content.js');
+  assert.ok(src.includes('controlGrid.appendChild(deleteBtnWrapper)'));
+  assert.ok(!src.includes('navbar.appendChild(deleteBtnWrapper)'));
+  assert.ok(!src.includes("deleteBtnWrapper.style.position = 'absolute'"));
+});
+
 test('deals controls explain cached catalog use and label the override', () => {
   const container = makeEl('grid');
   const win = {};
