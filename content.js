@@ -1154,12 +1154,14 @@ document.addEventListener('click', (e) => {
     return ids;
   }
 
+  // The site can have results before our saved filters are restored.
+  let catalogReady = false;
   // Listen for export requests from the isolated-world bridge script,
   // which relays messages from the popup. postMessage is the only way to
   // cross the MAIN-world / ISOLATED-world boundary.
   window.addEventListener('message', (e) => {
     if (e.source !== window || e.origin !== location.origin || !e.data || e.data.type !== 'RCF_EXPORT_REQUEST') return;
-    if (!Array.isArray(window.displayable_item_array)) {
+    if (!catalogReady || !Array.isArray(window.displayable_item_array)) {
       window.postMessage({ type: 'RCF_EXPORT_RESPONSE', error: 'loading' }, location.origin);
       return;
     }
@@ -1177,6 +1179,7 @@ document.addEventListener('click', (e) => {
     buildUi();
     // Refresh the first page even if no filters need restoring.
     window.filter_control_handler();
+    catalogReady = true;
   }
 
   waitFor(

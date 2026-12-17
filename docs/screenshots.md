@@ -1,6 +1,6 @@
 # Offline examples
 
-These captures use the current interface and fictional data. Browser requests go to in-memory fixtures. No sign-in, trade, ad, message or native session transfer is needed.
+These captures use the Chrome companion interface and fictional data. The Chrome and Firefox store editions omit **Stage**. Browser requests go to in-memory fixtures. No sign-in, trade, ad, message or native session transfer is needed.
 
 The Custom Filters example runs the extension’s content script in a minimal offline host layout. The popup uses mock Chrome APIs.
 

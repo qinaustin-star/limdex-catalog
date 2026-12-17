@@ -1,10 +1,10 @@
 {
-  "capture_date": "2026-12-14",
+  "capture_date": "2026-12-17",
   "mode": "offline synthetic data",
   "sha256": {
-    "popup.png": "5172c95b70e020b183c3545cea5a37b0f0e434e2e87c366943e6f5d3791d6ca1",
-    "comma-list.png": "d91a2332198738f63a5f1bb78fa424f95841577e148d3c628eaa32f0a6220863",
-    "drop-settings.png": "4deb4edf8353299bb862c0179b956b6c9dd219ddf07b851d1f53425396b426ee",
-    "filters.png": "89f0116fb869bcaaa7a935269f2f75056cb1706e02489a0d632b4b7e46ca6625"
+    "popup.png": "221f5b3c9f7f62d478c124bdf81da88186be65dfa4d78b2f88ba3caa098653aa",
+    "comma-list.png": "9773c5e67e0ab53df546e0703dc3388da55571b893eaf0ff79b848a5721191ae",
+    "drop-settings.png": "a310943cabccb6f1a9ccc779a8f19fcdd9b2ee4c8390d9d2556c44f0981674bc",
+    "filters.png": "ef9b0b7636bda2901b68fe09d02799d1555512c26c4d3025478d9eb79fdc4cd3"
   }
 }

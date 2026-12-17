@@ -2,7 +2,7 @@
 
 Filter the Rolimon’s catalog, save setups and export matching item IDs. No desktop app is required.
 
-![Preview of item IDs before export](docs/screenshots/popup.png)
+![Chrome companion preview with five example item IDs and optional Stage](docs/screenshots/popup.png)
 
 [More offline examples](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Limdex projects](https://github.com/qinaustin-star/limdex)
 

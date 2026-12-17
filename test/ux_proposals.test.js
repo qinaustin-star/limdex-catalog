@@ -342,6 +342,20 @@ test('native reset links clear stored demand without clearing another active fil
   assert.equal(localStorage.getItem('rcf_native_btn_filter-button-trend-stable'), 'true');
 });
 
+test('the first export waits for saved filters even if the site has results', () => {
+  const location = { pathname: '/catalog', origin: 'https://www.rolimons.com' };
+  const replies = [];
+  let message;
+  const window = {
+    displayable_item_array: [{ id: 42 }],
+    addEventListener(kind, fn) { if (kind === 'message') message = fn; },
+    postMessage(data) { replies.push(data); },
+  };
+  vm.runInNewContext(read('content.js'), { window, location, localStorage: makeLocalStorage(), setInterval() {} });
+  message({ source: window, origin: location.origin, data: { type: 'RCF_EXPORT_REQUEST' } });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(replies)), [{ type: 'RCF_EXPORT_RESPONSE', error: 'loading' }]);
+});
+
 test('export flushes the last pending filter edit only once', () => {
   const src = read('content.js');
   let calls = 0;
