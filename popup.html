@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Limdex Catalog</title>
   <link rel="icon" href="icon32.png">
-  <link rel="stylesheet" href="palette.css">
+  <link rel="stylesheet" id="palette" href="palette.css">
   <link rel="stylesheet" href="popup.css">
   <link rel="stylesheet" href="scrollbars.css">
 </head>
@@ -13,6 +13,18 @@
   <header>
     <div class="logo" id="export-title"><img src="icon48.png" alt="" width="24" height="24">Limdex Catalog</div>
     <h1 class="logo" id="settings-title" hidden>Drop Detection</h1>
+    <div class="theme-picker">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <g data-icon="system"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></g>
+        <g data-icon="light"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+        <path data-icon="dark" d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>
+      </svg>
+      <select id="theme" aria-label="Popup theme" title="Popup theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </div>
     <button type="button" id="btn-settings" title="Drop Detection settings" aria-label="Drop Detection settings" aria-controls="settings-view" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M10 3h4l.5 2.5 2 1 2.4-.8 2 3.5-1.8 1.8v2l1.8 1.8-2 3.5-2.4-.8-2 1L14 21h-4l-.5-2.5-2-1-2.4.8-2-3.5L4.9 13v-2L3.1 9.2l2-3.5 2.4.8 2-1z"/></svg>
     </button>
@@ -30,7 +42,7 @@
         <button class="preset" data-value="tab" aria-pressed="false">Tab</button>
         <button class="preset" data-value="custom" aria-pressed="false">Custom</button>
       </div>
-      <input type="text" id="custom-divider" aria-label="Custom separator" style="display:none">
+      <input type="text" id="custom-divider" aria-label="Custom separator" placeholder="Separator" style="display:none">
 
     </div>
 
@@ -50,29 +62,29 @@
     <div class="ranges">
       <span class="divider-label" id="ranges-label">Tolerance ranges</span>
       <div class="range-head" aria-hidden="true">
-        <span>Value low</span><span>Value high</span><span>Tolerance ($)</span>
+        <span>Min value</span><span>Max value</span><span>Tolerance</span>
       </div>
       <div class="range-row" role="group" aria-labelledby="ranges-label">
         <input type="number" id="set-r0-low" aria-label="Band 1 value low">
         <input type="number" id="set-r0-high" aria-label="Band 1 value high">
-        <input type="number" id="set-r0-tol" aria-label="Band 1 tolerance in dollars">
+        <input type="number" id="set-r0-tol" aria-label="Band 1 tolerance in Robux">
       </div>
       <div class="range-row" role="group" aria-labelledby="ranges-label">
         <input type="number" id="set-r1-low" aria-label="Band 2 value low">
         <input type="number" id="set-r1-high" aria-label="Band 2 value high">
-        <input type="number" id="set-r1-tol" aria-label="Band 2 tolerance in dollars">
+        <input type="number" id="set-r1-tol" aria-label="Band 2 tolerance in Robux">
       </div>
       <div class="range-row" role="group" aria-labelledby="ranges-label">
         <input type="number" id="set-r2-low" aria-label="Band 3 value low">
         <input type="number" id="set-r2-high" aria-label="Band 3 value high">
-        <input type="number" id="set-r2-tol" aria-label="Band 3 tolerance in dollars">
+        <input type="number" id="set-r2-tol" aria-label="Band 3 tolerance in Robux">
       </div>
     </div>
 
-    <label class="divider-label" for="set-max-threshold">Max value threshold</label>
+    <label class="divider-label" for="set-max-threshold">Maximum item value</label>
     <input type="number" id="set-max-threshold">
 
-    <label class="divider-label" for="set-whitelist">Whitelist item IDs</label>
+    <label class="divider-label" for="set-whitelist">Item IDs to keep</label>
     <input type="text" id="set-whitelist">
 
     <div class="actions">

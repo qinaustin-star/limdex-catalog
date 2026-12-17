@@ -16,6 +16,28 @@ let settingsDirty = false;
 let settingsSaving = false;
 let settingsVisit = 0;
 
+// Only this popup uses the override. Keep one shared palette for both modes.
+const themePicker = document.getElementById('theme');
+const systemLight = '(prefers-color-scheme: light)';
+const lightRule = Array.from(document.getElementById('palette').sheet?.cssRules || [])
+  .find(rule => rule.media?.mediaText === systemLight);
+
+function applyTheme(value) {
+  const mode = value === 'light' || value === 'dark' ? value : 'system';
+  themePicker.value = mode;
+  themePicker.title = 'Popup theme: ' + mode;
+  if (lightRule) lightRule.media.mediaText = mode === 'system' ? systemLight
+    : mode === 'light' ? 'all' : 'not all';
+}
+
+let preference;
+try { preference = localStorage.getItem('rcfPopupTheme'); } catch {}
+applyTheme(preference);
+themePicker.addEventListener('change', () => {
+  applyTheme(themePicker.value);
+  try { localStorage.setItem('rcfPopupTheme', themePicker.value); } catch {}
+});
+
 // --- divider state ---
 let currentPreset = 'newline'; // active preset key
 let rawIds = [];               // last fetched ID array, re-joined on divider change
@@ -43,6 +65,7 @@ document.querySelectorAll('.preset').forEach(btn => {
     currentPreset = btn.dataset.value;
     customInput.style.display = currentPreset === 'custom' ? 'block' : 'none';
     renderOutput();
+    if (currentPreset === 'custom') customInput.focus();
   });
 });
 
@@ -295,7 +318,11 @@ function fillSettingsForm() {
 function settingsError(message, field) {
   settingsStatus.textContent = message;
   settingsStatus.dataset.state = 'error';
-  field?.focus();
+  if (field) {
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-errormessage', 'settings-status');
+    field.focus();
+  }
 }
 
 async function saveSettingsForm() {
@@ -333,8 +360,10 @@ async function saveSettingsForm() {
     await extensionApi.storage.local.set({ rcfDefaultTiersLoaded: true, rcfDropCfg: {
       max_value_threshold: maxT, price_ranges, whitelist, tiers,
     }});
-    settingsStatus.textContent = 'Saved.';
-    settingsStatus.dataset.state = 'ready';
+    if (!settingsDirty) {
+      settingsStatus.textContent = 'Saved.';
+      settingsStatus.dataset.state = 'ready';
+    }
   } catch {
     settingsDirty = true;
     settingsError('Could not save thresholds. Try again.');
@@ -348,6 +377,15 @@ document.getElementById('btn-settings').addEventListener('click', () => {
   openSettings();
 });
 
+function clearSettingsFeedback() {
+  settingsStatus.textContent = '';
+  settingsStatus.dataset.state = '';
+  settingsView.querySelectorAll('[aria-invalid]').forEach(field => {
+    field.removeAttribute('aria-invalid');
+    field.removeAttribute('aria-errormessage');
+  });
+}
+
 function openSettings() {
   settingsVisit++;
   mainView.style.display = 'none';
@@ -357,7 +395,7 @@ function openSettings() {
   btnSettings.hidden = true;
   btnSettings.setAttribute('aria-expanded', 'true');
   settingsDirty = false;
-  settingsStatus.textContent = '';
+  clearSettingsFeedback();
   fillSettingsForm();
   document.getElementById('set-tiers').focus();
 }
@@ -365,6 +403,7 @@ function openSettings() {
 // Leaving the form must never silently discard typed values.
 settingsView.addEventListener('input', () => {
   settingsDirty = true;
+  clearSettingsFeedback();
 });
 
 function leaveSettings() {

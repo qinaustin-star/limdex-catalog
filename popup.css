@@ -75,7 +75,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   outline-offset: 2px;
 }
 
-#btn-settings {
+.theme-picker {
+  position: relative;
+  margin-left: auto;
+  margin-right: 2px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.theme-picker, #btn-settings {
+  height: 32px;
   display: grid;
   place-items: center;
   width: 32px;
@@ -83,12 +91,26 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   border-color: transparent;
   color: var(--muted);
 }
-#btn-settings:hover { border-color: var(--border); color: var(--text); }
-#btn-settings svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.theme-picker:hover, #btn-settings:hover { border-color: var(--border); color: var(--text); }
+.theme-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+#theme {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.theme-picker svg { stroke-linecap: round; stroke-linejoin: round; }
+.theme-picker [data-icon] { display: none; }
+.theme-picker:has([value="system"]:checked) [data-icon="system"],
+.theme-picker:has([value="dark"]:checked) [data-icon="dark"],
+.theme-picker:has([value="light"]:checked) [data-icon="light"] { display: initial; }
+.theme-picker svg, #btn-settings svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 
 .divider-section { margin-bottom: 8px; }
 .divider-presets { display: flex; gap: 5px; }
-.preset { min-height: 30px; color: var(--muted); }
+.preset { flex: 1; min-height: 30px; color: var(--muted); }
 .preset.active {
   border-color: var(--accent);
   background: var(--selected);
@@ -97,7 +119,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 
 input, textarea {
   width: 100%;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-line);
   border-radius: 5px;
   background: var(--sunken);
   color: var(--text);
@@ -108,13 +130,17 @@ textarea {
   font: 12px/1.5 Consolas, monospace;
   resize: none;
 }
+[aria-invalid="true"] { border-color: var(--fail); outline-color: var(--fail); }
+#output { border-color: var(--border); }
 #custom-divider { margin-top: 7px; }
 #output {
   height: 162px;
   margin-bottom: 10px;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
 }
 
 .actions { display: flex; gap: 8px; }
@@ -139,8 +165,8 @@ textarea {
   background: var(--panel);
 }
 .range-head, .range-row { display: flex; gap: 5px; margin-bottom: 5px; }
-.range-head span { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; }
-.range-row input { flex: 1; min-width: 0; }
+.range-head span { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; }
+.range-row input { flex: 1; min-width: 0; padding-inline: 5px; font-variant-numeric: tabular-nums; }
 .range-row:last-child { margin-bottom: 0; }
 
 .hint { display: block; margin-top: 6px; }

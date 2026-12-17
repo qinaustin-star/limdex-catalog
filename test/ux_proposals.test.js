@@ -60,6 +60,7 @@ function slice(src, startMarker, endMarker) {
 function loadPopup(opts) {
   const o = opts || {};
   const els = {};
+  els.palette = { sheet: { cssRules: [{ media: { mediaText: '(prefers-color-scheme: light)' } }] } };
   els['settings-view'] = makeEl('settings-view');
   els['settings-view'].style.display = 'none';  // matches real markup
   const storageData = Object.assign({ rcfDropCfg: null, rcfDropEnabled: false }, o.storage);
@@ -141,6 +142,18 @@ function loadPopup(opts) {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+test('popup theme respects the browser by default and can force either palette', () => {
+  const { els } = loadPopup({ localSeed: { rcfPopupTheme: 'invalid' } });
+  const rule = els.palette.sheet.cssRules[0];
+  assert.equal(els.theme.value, 'system');
+  for (const [mode, condition] of [['dark','not all'], ['light','all'], ['system','(prefers-color-scheme: light)']]) {
+    els.theme.value = mode;
+    els.theme.listeners.change[0]();
+    assert.equal(rule.media.mediaText, condition);
+  }
+  assert.equal(loadPopup({ localSeed: { rcfPopupTheme: 'dark' } }).els.theme.value, 'dark');
+});
 
 test('ready copy says IDs are ready to export, not already exported', async () => {
   const { els } = loadPopup();
@@ -415,10 +428,10 @@ test('EU-15: captioned inputs, native named buttons, collapse target, no custom 
   assert.ok(!src.includes(':focus-visible'), 'site focus treatment left to the page');
 });
 
-test('catalog actions stay in the filter grid and leave site navigation alone', () => {
+test('catalog actions reserve space in the site navigation', () => {
   const src = read('content.js');
-  assert.ok(src.includes('controlGrid.appendChild(deleteBtnWrapper)'));
-  assert.ok(!src.includes('navbar.appendChild(deleteBtnWrapper)'));
+  assert.ok(src.includes('navbar.insertBefore(deleteBtnWrapper'));
+  assert.ok(!src.includes('controlGrid.appendChild(deleteBtnWrapper)'));
   assert.ok(!src.includes("deleteBtnWrapper.style.position = 'absolute'"));
 });
 

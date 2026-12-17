@@ -334,9 +334,12 @@ if (localStorage.getItem('rcf_drop_enabled') === 'true') renderDropToggle(true);
 // rather than inventing our own color -- btn-danger already has a built-in
 // darker-red style for .active that matches its hover family.
 const deleteBtnWrapper = document.createElement('div');
-// Keep the actions inside the responsive filter grid, clear of the site's navigation.
-deleteBtnWrapper.style.gridColumn = '-3 / -1';
-deleteBtnWrapper.style.justifyContent = 'flex-end';
+// A normal flex item reserves room for More. On mobile keep it above the open menu.
+deleteBtnWrapper.id = 'rcf-catalog-actions';
+deleteBtnWrapper.className = 'order-md-last';
+deleteBtnWrapper.style.flex = '0 0 auto';
+deleteBtnWrapper.style.marginLeft = 'auto';
+deleteBtnWrapper.style.padding = '0 4px 0 8px';
 deleteBtnWrapper.style.display = 'flex';
 deleteBtnWrapper.style.gap = '6px';
 deleteBtnWrapper.innerHTML =
@@ -345,7 +348,30 @@ deleteBtnWrapper.innerHTML =
   '<button type="button" class="send_trade_button my-auto btn btn-danger shadow-none" style="padding-top: 5px; padding-bottom: 5px;" ' +
   'id="delete-mode-toggle" title="Delete mode" aria-pressed="false">Remove</button>';
 
-controlGrid.appendChild(deleteBtnWrapper);
+const navbar = document.querySelector('nav.navbar.bg-primary') || document.querySelector('nav.navbar');
+if (navbar) {
+  navbar.insertBefore(deleteBtnWrapper, navbar.querySelector(':scope > .navbar-toggler, :scope > .navbar-collapse'));
+  const navLayout = document.createElement('style');
+  navLayout.textContent = `
+    @media (min-width: 768px) and (max-width: 990px) {
+      #rcf-catalog-actions ~ .navbar-collapse .main-navbar-ul > .navbar_menu_item_outer {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+      #rcf-catalog-actions ~ .navbar-collapse .navbar_menu_item_inner {
+        padding-inline: 2px;
+      }
+    }
+    @media (min-width: 1400px) {
+      #rcf-catalog-actions ~ .navbar-collapse {
+        margin-left: calc(50% - 600px) !important;
+      }
+    }
+  `;
+  navbar.appendChild(navLayout);
+} else {
+  controlGrid.before(deleteBtnWrapper);
+}
 
 // Delete mode toggle handler
 const deleteToggleBtn = document.getElementById('delete-mode-toggle');
@@ -460,9 +486,10 @@ function setupConfigListeners() {
       } else if (action === 'save') {
         configs[name] = snapshotCurrentFilters();
         saveConfigs(configs);
-        renderConfigs();
-        btn.textContent = 'Saved!';
-        setTimeout(() => btn.textContent = 'Save', 1000);
+        // Keep focus and the confirmation on the actual button.
+        btn.textContent = 'Saved';
+        clearTimeout(btn.resetLabel);
+        btn.resetLabel = setTimeout(() => { btn.textContent = 'Save'; }, 1200);
       } else if (action === 'load') {
         const state = configs[name];
         if (state) {
