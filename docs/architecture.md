@@ -1,5 +1,15 @@
 # Architecture
 
+The [Chrome and Firefox store builds](../stores/BUILD.md) use an isolated
+`stores/bridge.js` on the catalog page. The popup requests numeric IDs from
+that tab. The page applies pending filter edits before returning the list.
+Configs and excluded IDs use the website’s local storage. The popup keeps
+theme and separator choices in its own origin. Browser extension storage
+mirrors Drop Detection settings to the catalog. These builds have no
+background worker, native messaging, Deals or player page scripts.
+
+## Chrome companion
+
 `content.js` runs in the catalog page's MAIN world. `bridge.js` relays between
 the extension and that page. `popup.html`, `popup.css` and `popup.js` implement
 export preview and drop-detection settings. `profile.js` and `deals_uncap.js`

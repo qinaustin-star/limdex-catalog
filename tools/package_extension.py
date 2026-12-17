@@ -37,13 +37,17 @@ def package():
     shutil.copyfile(ROOT / "docs/attribution.md", folder / "ATTRIBUTION.txt")
     (folder / "README.txt").write_text(
         "Limdex Catalog for Chrome\n\n"
+        "Chrome companion edition, ages 13+. Ages 13-17 need a parent or guardian to review\n"
+        "and accept the terms with them. Adurite features in Market are for adults 18+ only.\n"
+        "Terms: https://limdex.app/docs-terms.html\n\n"
         "Verify the ZIP hash and source commit before installing. Extract into Rolimons Extension.\n"
         "Open chrome://extensions, enable Developer mode, choose Load unpacked and select this folder.\n"
         "Reload the Rolimons catalog. Copy and Download work without the desktop app.\n\n"
         "An alarm tells Market that Catalog is available about once a minute via 127.0.0.1:5100.\n"
         "The signal carries no item IDs, filters or cookies. Disable Catalog in Chrome to stop it.\n\n"
         "Optional Windows staging needs Python 3.12 on PATH. Place Rolimons Extension beside\n"
-        "Rolimons Ecosystem before loading it, then run install_host.bat with your extension ID.\n"
+        "Rolimons Ecosystem before loading it, then run install_host.bat and enter the ID\n"
+        "shown for Limdex Catalog on chrome://extensions. Use only your own unpacked copy.\n"
         "Restart Chrome. Stage saves IDs and filters. In Market, open Adurite Deals > Catalog\n"
         "and choose Load staged items to apply IDs.\n"
         "To remove the current-user Chrome host, run uninstall_host.bat before deleting this folder.\n"

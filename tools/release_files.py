@@ -62,7 +62,11 @@ def write_archive(folder, members, output, build):
         check_path(output.with_name(output.name + suffix))
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name in sorted(expected):
-            archive.write(folder / name, name)
+            # Keep extraction and checkout timestamps out of the release hash.
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, (folder / name).read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
     with zipfile.ZipFile(output) as archive:
         if sorted(archive.namelist()) != sorted(expected):
             raise RuntimeError("Archive member mismatch")

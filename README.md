@@ -1,6 +1,6 @@
 # Limdex Catalog
 
-Filter the Rolimon’s catalog in Chrome, save setups and export matching IDs. No desktop app is required.
+Filter the Rolimon’s catalog, save setups and export matching item IDs. No desktop app is required.
 
 ![Preview of item IDs before export](docs/screenshots/popup.png)
 
@@ -10,7 +10,11 @@ Filter the Rolimon’s catalog in Chrome, save setups and export matching IDs. N
 
 The [store builds](stores/BUILD.md) for desktop Chrome and Firefox filter the Rolimon’s catalog and export IDs. They run on the catalog page only. The only API permission is local storage. Both include saved setups, item exclusions and Drop Detection. **Clear** restores hidden items and switches off Drop Detection. Thresholds and the Drop Detection toggle apply across saved setups.
 
-Store builds omit Deals and player page changes, Market detection and Windows staging. Use one edition at a time. The instructions below describe the separate Chrome companion ZIP.
+Store builds omit Deals and player page changes, Market detection and Windows staging. Use one edition at a time. Allow catalog access and reload the [catalog](https://www.rolimons.com/catalog) after installing. Open **Custom Filters**, try **Min Sellers** of 5 and open the toolbar popup. If no items match, choose **Clear** and try again.
+
+In **Configs**, enter a new name and press Enter or choose **Add**. Use **Save** next to a name to update it. **Load** restores that setup. **Remove** lets you hide items by clicking them. Select **Remove** again to follow item links normally. Choose **Clear** to reset the search and filters and show hidden items. Your named setups stay saved.
+
+For ages 13 and up. If you’re 13–17, a parent or guardian must review and accept the [terms](https://limdex.app/docs-terms.html) with you. See [privacy and removal](SECURITY.md#chrome-web-store-and-firefox-add-ons-builds). The following build and install steps cover the **separate Chrome companion ZIP**.
 
 ## Verify the source and ZIP
 
@@ -42,12 +46,12 @@ If you use Limdex Market, open **Settings → Extensions** to check the connecti
 
 ## Optional Windows staging
 
-Detection works without a staging host. To send items from Chrome to Market, set up the host separately.
+Adurite features in Market are for adults **18+** only. Detection works without a staging host. To send items from Chrome to Market, set up the host separately.
 
 The old v1.2.2 installer attempts registration for several browsers and machine-wide locations. For current-user Chrome registration, [build the current source](#build-and-test) and check that the extracted folder includes both `register_host.py` and `uninstall_host.bat`.
 
 1. Place `Rolimons Extension` beside `Rolimons Ecosystem` before loading this build in Chrome. Moving it can change its assigned ID.
-2. With Python 3.12 on PATH, run `install_host.bat` from that folder with its assigned ID. Restart Chrome and reload the catalog.
+2. With Python 3.12 on PATH, run `install_host.bat` from that folder. When prompted, enter the ID for your unpacked Limdex Catalog on `chrome://extensions`. Restart Chrome and reload the catalog.
 3. **Stage** writes a pending list to Market. In **Adurite Deals → Catalog**, choose **Load staged items** to apply it.
 
 Catalog does not need Credential Sync. See [permissions and removal](SECURITY.md).
@@ -57,7 +61,7 @@ Catalog does not need Credential Sync. See [permissions and removal](SECURITY.md
 Run these commands in the repository root with Node.js 22 or newer and Python 3.12. The packager writes `build/rolimons-extension.zip`.
 
 ```powershell
-node --test test/ux_proposals.test.js test/store_bridge.test.js
+node --test test/*.test.js
 python -m unittest discover -s test
 python tools/package_extension.py
 ```

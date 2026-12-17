@@ -51,12 +51,19 @@
   };
 
   // @end-companion
-  function debounce(fn, delay) {
-    let timer = null;
-    return function (...args) {
-      clearTimeout(timer);
-      timer = setTimeout(() => fn.apply(this, args), delay);
-    };
+  // The popup may open before the last edit has reached the site's result list.
+  let filterTimer = null;
+  function flushFilterUpdate() {
+    if (filterTimer === null) return;
+    clearTimeout(filterTimer);
+    filterTimer = null;
+    window.repagination_required = true;
+    window.filter_control_handler();
+  }
+
+  function triggerNativeFilterUpdate() {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(flushFilterUpdate, 400);
   }
 
   function waitFor(conditionFn, callback, interval = 100, timeout = 20000) {
@@ -132,8 +139,12 @@
       const raw = localStorage.getItem(DROP_CFG_KEY);
       if (raw) {
         const cfg = JSON.parse(raw);
-        if (cfg && Array.isArray(cfg.tiers) && Array.isArray(cfg.price_ranges || []) &&
-            Array.isArray(cfg.whitelist || [])) return Object.assign({}, DROP_DEFAULTS, cfg);
+        if (cfg && Array.isArray(cfg.tiers) && cfg.tiers.every(Number.isFinite) &&
+            (cfg.price_ranges === undefined || (Array.isArray(cfg.price_ranges) &&
+              cfg.price_ranges.every(r => r && [r.low, r.high, r.tol].every(Number.isFinite)))) &&
+            (cfg.whitelist === undefined || Array.isArray(cfg.whitelist))) {
+          return Object.assign({}, DROP_DEFAULTS, cfg);
+        }
       }
     } catch (e) {}
     return Object.assign({}, DROP_DEFAULTS);
@@ -256,11 +267,11 @@ configsWrapper.innerHTML = `
     <span class="selection" id="config-dropdown-text">Configs</span>
     <span class="caret"></span>
   </button>
-  <div class="dropdown-menu rounded-0" style="min-width: 280px;" role="menu" aria-labelledby="config-dropdown-text" id="config-dropdown-menu">
+  <div class="dropdown-menu rounded-0" style="min-width: 280px;" role="group" aria-labelledby="config-dropdown-text" id="config-dropdown-menu">
     <div id="configs-list-container"></div>
     <div class="dropdown-divider"></div>
     <div class="dropdown-item px-2 d-flex" id="new-config-form">
-      <input type="text" id="new-config-name" class="form-control form-control-sm mr-1" placeholder="New config...">
+      <input type="text" id="new-config-name" class="form-control form-control-sm mr-1" aria-label="New config name" placeholder="New config...">
       <button class="btn btn-sm btn-primary" id="new-config-btn">Add</button>
     </div>
   </div>
@@ -407,7 +418,13 @@ function loadConfigs() {
 }
 
 function saveConfigs(configs) {
-  localStorage.setItem('rcf_saved_configs', JSON.stringify(configs));
+  try {
+    localStorage.setItem('rcf_saved_configs', JSON.stringify(configs));
+    return true;
+  } catch {
+    alert('Could not save configs. Check storage for Rolimon’s and try again.');
+    return false;
+  }
 }
 
 // Drop Detection is a browser preference shared across named filter setups.
@@ -478,21 +495,23 @@ function setupConfigListeners() {
       const action = btn.dataset.action;
       const name = btn.dataset.name;
       const configs = loadConfigs();
+      // Another tab may have removed this setup since the menu opened.
+      if (!Object.hasOwn(configs, name)) return renderConfigs();
       
       if (action === 'delete') {
         delete configs[name];
-        saveConfigs(configs);
+        if (!saveConfigs(configs)) return;
         renderConfigs();
       } else if (action === 'save') {
         configs[name] = snapshotCurrentFilters();
-        saveConfigs(configs);
+        if (!saveConfigs(configs)) return;
         // Keep focus and the confirmation on the actual button.
         btn.textContent = 'Saved';
         clearTimeout(btn.resetLabel);
         btn.resetLabel = setTimeout(() => { btn.textContent = 'Save'; }, 1200);
       } else if (action === 'load') {
         const state = configs[name];
-        if (state) {
+        if (state && typeof state === 'object' && !Array.isArray(state)) {
           clearCurrentFilters();
           for (const [k, v] of Object.entries(state)) {
             if (typeof v === 'string' && setupKey(k)) {
@@ -510,16 +529,23 @@ function setupConfigListeners() {
       e.preventDefault();
       e.stopPropagation();
       const name = newConfigNameInput.value.trim();
-      if (!name) return;
       const configs = loadConfigs();
+      if (!name || Object.hasOwn(configs, name)) {
+        newConfigNameInput.setCustomValidity(!name ? 'Enter a config name.'
+          : 'Choose a new name or use Save to update this config.');
+        newConfigNameInput.reportValidity();
+        return;
+      }
       configs[name] = snapshotCurrentFilters();
-      saveConfigs(configs);
+      if (!saveConfigs(configs)) return;
       newConfigNameInput.value = '';
+      newConfigNameInput.setCustomValidity('');
       renderConfigs();
     });
   }
 
   if (newConfigNameInput) {
+    newConfigNameInput.addEventListener('input', () => newConfigNameInput.setCustomValidity(''));
     newConfigNameInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -546,7 +572,7 @@ document.getElementById('clear-all-filters-btn').addEventListener('click', (e) =
     'filter-button-bundle-types-shoes','filter-button-bundle-types-dynamic-head',
     'filter-button-demand-amazing','filter-button-demand-high','filter-button-demand-normal',
     'filter-button-demand-low','filter-button-demand-terrible','filter-button-demand-unassigned',
-    'filter-button-trend-raising','filter-button-trend-stable','filter-button-trend-lowering',
+    'filter-button-trend-fluctuating','filter-button-trend-raising','filter-button-trend-stable','filter-button-trend-lowering',
     'filter-button-trend-unstable','filter-button-trend-unassigned',
     'filter-button-category-only-rares','filter-button-category-only-projecteds',
     'filter-button-category-tablets','filter-button-category-unobtainables',
@@ -622,6 +648,13 @@ document.getElementById('clear-all-filters-btn').addEventListener('click', (e) =
   localStorage.setItem('rcf_drop_enabled', 'false');
   window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: false }, location.origin);
   document.getElementById('filter-button-custom-clear-all').style.display = 'none';
+
+  // Let the site reset its own search state, including its per-tab storage.
+  const search = document.getElementById('filter-textbox-search');
+  if (search && search.value) {
+    search.value = '';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 
   // Re-run filter with everything cleared
   window.repagination_required = true;
@@ -740,13 +773,6 @@ document.addEventListener('click', (e) => {
 
     rangeFiltersPanel.insertAdjacentElement('afterend', panel);
 
-    // Instead of manual debounce, we trigger the NATIVE filter handler.
-    // The native handler will perfectly reflow, sort, and paginate the data.
-    const triggerNativeFilterUpdate = debounce(() => {
-      window.repagination_required = true;
-      window.filter_control_handler();
-    }, 400);
-
     document.getElementById('filter-button-custom-clear-all').style.display = 'none';
         const minInput = document.getElementById('filter-price-premium-min');
         const maxInput = document.getElementById('filter-price-premium-max');
@@ -859,6 +885,7 @@ document.addEventListener('click', (e) => {
           'filter-button-demand-low': 'show_demand_low',
           'filter-button-demand-terrible': 'show_demand_terrible',
           'filter-button-demand-unassigned': 'show_demand_unassigned',
+          'filter-button-trend-fluctuating': 'show_trend_fluctuating',
           'filter-button-trend-raising': 'show_trend_raising',
           'filter-button-trend-stable': 'show_trend_stable',
           'filter-button-trend-lowering': 'show_trend_lowering',
@@ -903,17 +930,9 @@ document.addEventListener('click', (e) => {
           }
         }
 
-        // Save button state to localStorage on click (capture phase to beat stopPropagation)
-        document.addEventListener('click', (e) => {
-          const btn = e.target.closest('.filter-button');
-          if (btn && btn.id && BUTTON_FILTER_MAP[btn.id]) {
-            // Read state after a tick so the site's click handler has run first
-            setTimeout(() => {
-              const isActive = window.filters && window.filters[BUTTON_FILTER_MAP[btn.id]];
-              localStorage.setItem('rcf_native_btn_' + btn.id, isActive ? 'true' : 'false');
-            }, 50);
-          }
-        }, true);
+        // The site's group reset buttons change several flags without clicking
+        // their individual controls. Read the flags after the site's handler.
+        bindNativeButtons(BUTTON_FILTER_MAP);
 
         // Restore textbox filters
         for (const [inputId, filterProp] of Object.entries(TEXTBOX_FILTER_MAP)) {
@@ -966,6 +985,21 @@ document.addEventListener('click', (e) => {
   }
 
 
+
+  function bindNativeButtons(buttons) {
+    const groupReset = /^filter-button-(asset-types|categories|demand|trend)-select-all$/;
+    document.addEventListener('click', event => {
+      const button = event.target.closest('.filter-button, .filter-pane-top-button');
+      if (!button || !window.filters) return;
+      const group = groupReset.test(button.id);
+      if (!group && !Object.hasOwn(buttons, button.id)) return;
+      for (const [id, key] of Object.entries(buttons)) {
+        if (!group && id !== button.id) continue;
+        if (window.filters[key]) localStorage.setItem('rcf_native_btn_' + id, 'true');
+        else localStorage.removeItem('rcf_native_btn_' + id);
+      }
+    });
+  }
 
   function injectDataLayerHook() {
     if (typeof window.filter_control_handler !== 'function') {
@@ -1129,6 +1163,7 @@ document.addEventListener('click', (e) => {
       window.postMessage({ type: 'RCF_EXPORT_RESPONSE', error: 'loading' }, location.origin);
       return;
     }
+    flushFilterUpdate();
     const ids = getExportIds();
     const reply = { type: 'RCF_EXPORT_RESPONSE', ids };
     // @companion
@@ -1140,7 +1175,8 @@ document.addEventListener('click', (e) => {
   function init() {
     injectDataLayerHook();
     buildUi();
-    if (dropDetectionEnabled() || window.__rcfDeletedItems.size) window.filter_control_handler();
+    // Refresh the first page even if no filters need restoring.
+    window.filter_control_handler();
   }
 
   waitFor(

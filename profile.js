@@ -81,7 +81,6 @@
       document.querySelectorAll('a[data-toggle="tab"]').forEach(t => t.classList.remove('active'));
 
       // Activate ours
-      catalogLimitedsActive = true;
       a.classList.add('active');
 
       // Always switch to Limiteds tab first so mixer_asset_list has limiteds data,
@@ -99,6 +98,7 @@
         a.classList.add('active');
       }
 
+      catalogLimitedsActive = true;
       applyCatalogFilterAndDraw();
     });
   }
@@ -123,7 +123,7 @@
     // Snapshot original list once
     _originalMixerAssetList = window.mixer_asset_list.slice();
 
-    if (!allowedIds || allowedIds.length === 0) {
+    if (!Array.isArray(allowedIds)) {
       console.warn(DEBUG_PREFIX, 'No rcf_allowed_items in localStorage. Apply catalog filters on the Catalog page first.');
       // Still show all limiteds as fallback
       if (typeof window.filter_control_handler === 'function') window.filter_control_handler();

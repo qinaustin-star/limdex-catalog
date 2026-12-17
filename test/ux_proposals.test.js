@@ -234,8 +234,8 @@ test('popup.html carries the approved labels and grouping without helper copy', 
     '<textarea id="set-tiers" rows="3"',
     'Save thresholds',
     '>Back</button>',
-    'title="Stage in Limdex Market"',
-    'aria-label="Stage in Limdex Market"',
+    'title="Stage in Limdex Market for Adurite Deals (18+)"',
+    'aria-label="Stage in Limdex Market for Adurite Deals (18+)"',
     '>Stage</button>',
     'Open Rolimons Catalog.',
   ]) assert.ok(html.includes(s), 'popup.html contains: ' + s);
@@ -305,7 +305,7 @@ function loadContentDropSlice(storageSeed) {
     head: makeEl('head'),
   };
   const sandbox = {
-    document, window: win, location: { origin: 'https://www.rolimons.com' }, localStorage: makeLocalStorage(storageSeed),
+    document, Event, window: win, location: { origin: 'https://www.rolimons.com' }, localStorage: makeLocalStorage(storageSeed),
     alert: (m) => alerts.push(m), setTimeout: (f) => 0, clearTimeout() {},
     getComputedStyle: () => ({ backgroundColor: 'x', borderColor: 'y' }),
     console,
@@ -314,6 +314,68 @@ function loadContentDropSlice(storageSeed) {
   vm.runInContext(extSlice + '\n' + cfgSlice + '\n' + dropSlice + '\n' + resetSlice, sandbox);
   return { dropBtn, els, posted, alerts, windowListeners, localStorage: sandbox.localStorage, win };
 }
+
+test('ignore corrupt site thresholds instead of breaking filtering', () => {
+  const { dropBtn, alerts } = loadContentDropSlice({
+    rcf_drop_cfg: JSON.stringify({ tiers: [300], price_ranges: [null] }),
+  });
+  dropBtn.click();
+  assert.strictEqual(alerts.length, 1);
+  assert.strictEqual(dropBtn.getAttribute('aria-pressed'), 'false');
+});
+
+test('native reset links clear stored demand without clearing another active filter', () => {
+  const keys = { 'filter-button-demand-low': 'show_demand_low', 'filter-button-trend-stable': 'show_trend_stable' };
+  const localStorage = makeLocalStorage();
+  const window = { filters: { show_demand_low: true, show_trend_stable: true } };
+  let click;
+  const document = { addEventListener(kind, fn) { if (kind === 'click') click = fn; } };
+  vm.runInNewContext(slice(read('content.js'), 'function bindNativeButtons', 'function injectDataLayerHook')
+    + '\nbindNativeButtons(keys);', { window, document, keys, localStorage });
+  const press = id => click({ target: { closest: sel =>
+    sel.includes(id.endsWith('select-all') ? '.filter-pane-top-button' : '.filter-button') ? { id } : null } });
+  press('filter-button-demand-low');
+  assert.equal(localStorage.getItem('rcf_native_btn_filter-button-demand-low'), 'true');
+  window.filters.show_demand_low = false;
+  press('filter-button-demand-select-all');
+  assert.equal(localStorage.getItem('rcf_native_btn_filter-button-demand-low'), null);
+  assert.equal(localStorage.getItem('rcf_native_btn_filter-button-trend-stable'), 'true');
+});
+
+test('export flushes the last pending filter edit only once', () => {
+  const src = read('content.js');
+  let calls = 0;
+  const window = { filter_control_handler() { calls++; } };
+  const sandbox = { window, clearTimeout() {}, setTimeout() { return 1; } };
+  vm.runInNewContext(slice(src, 'let filterTimer', 'function waitFor'), sandbox);
+  sandbox.triggerNativeFilterUpdate();
+  sandbox.triggerNativeFilterUpdate();
+  assert.equal(calls, 0);
+  sandbox.flushFilterUpdate();
+  sandbox.flushFilterUpdate();
+  assert.equal(calls, 1);
+  assert.match(src, /flushFilterUpdate\(\);\s+const ids = getExportIds\(\);/);
+});
+
+test('Add and Enter keep the previous setup until Save is chosen', () => {
+  const localStorage = makeLocalStorage({ rcf_saved_configs: '{"A":{"rcf_custom_sellers_min":"4"}}',
+    rcf_custom_sellers_min: '9' });
+  const controls = {};
+  const document = { getElementById: id => controls[id] ||= makeEl(id), createElement: () => makeEl() };
+  vm.runInNewContext(slice(read('content.js'), 'function loadConfigs', '// Clear All Filters button handler')
+    + '\nsetupConfigListeners();', { localStorage, document });
+  const input = controls['new-config-name'];
+  input.setCustomValidity = text => { input.error = text; };
+  input.reportValidity = () => {};
+  input.value = ' A ';
+  input.listeners.keydown[0]({ key: 'Enter', preventDefault() {} });
+  assert.match(input.error, /Save/);
+  assert.equal(JSON.parse(localStorage.getItem('rcf_saved_configs')).A.rcf_custom_sellers_min, '4');
+  input.value = 'B';
+  controls['new-config-btn'].click();
+  assert.equal(input.error, '');
+  assert.equal(JSON.parse(localStorage.getItem('rcf_saved_configs')).B.rcf_custom_sellers_min, '9');
+});
 
 test('drop toggle restores On presentation with aria-pressed', () => {
   const { dropBtn, localStorage } = loadContentDropSlice({
@@ -362,6 +424,9 @@ test('global filter reset returns drop toggle to Off presentation', () => {
     rcf_drop_enabled: 'true', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
   });
   assert.strictEqual(dropBtn.textContent, 'Drop Detection');
+  const search = els['filter-textbox-search'] = makeEl();
+  search.value = 'Red Ice Crown';
+  search.dispatchEvent = e => { search.eventType = e.type; };
   (els['clear-all-filters-btn'].listeners.click || []).forEach((f) =>
     f({ target: els['clear-all-filters-btn'], preventDefault() {}, stopPropagation() {} }));
   assert.strictEqual(dropBtn.textContent, 'Drop Detection');
@@ -371,6 +436,8 @@ test('global filter reset returns drop toggle to Off presentation', () => {
   assert.ok(posted.some(m => m.type === 'RCF_DROP_STATE' && m.enabled === false));
   assert.strictEqual(win.__rcfDeletedItems.size, 0);
   assert.strictEqual(els['delete-mode-toggle']._attrs['aria-pressed'], 'false');
+  assert.equal(search.value, '');
+  assert.equal(search.eventType, 'input');
 });
 
 test('saved setup rows label actions, wrap long names and stay text-safe', () => {
@@ -807,21 +874,21 @@ function loadBridgeTransport() {
     postMessage() {},
   };
   vm.runInNewContext(read('bridge.js'), {
-    window, localStorage: makeLocalStorage(),
+    window, localStorage: makeLocalStorage(), location: { pathname: '/catalog', origin: 'https://www.rolimons.com' },
     chrome: {
-      runtime: { onMessage: { addListener(fn) { receive = fn; } } },
-      storage: { local: { get(key, callback) { callback({}); } },
+      runtime: { id: 'fixture', onMessage: { addListener(fn) { receive = fn; } } },
+      storage: { local: { async get() { return {}; } },
         onChanged: { addListener() {} } },
     },
     setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; },
     clearTimeout(id) { timers.delete(id); },
   });
   const responses = [];
-  assert.strictEqual(receive({ type: 'RCF_EXPORT_REQUEST' }, {},
+  assert.strictEqual(receive({ type: 'RCF_EXPORT_REQUEST' }, { id: 'fixture' },
     response => responses.push(JSON.parse(JSON.stringify(response)))), true);
   return {
     responses,
-    reply(data) { for (const listener of [...listeners]) listener({ source: window, data }); },
+    reply(data) { for (const listener of [...listeners]) listener({ source: window, origin: 'https://www.rolimons.com', data }); },
     expire() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
   };
 }
@@ -841,6 +908,16 @@ test('bridge transport reports a catalog timeout once and ignores a late reply',
   assert.deepStrictEqual(bridge.responses, [{ error: 'timeout' }]);
   bridge.reply({ type: 'RCF_EXPORT_RESPONSE', ids: [101], filters: {} });
   assert.strictEqual(bridge.responses.length, 1);
+});
+
+
+test('companion rejects malformed IDs and strips unrelated site data', () => {
+  const bad = loadBridgeTransport();
+  bad.reply({ type: 'RCF_EXPORT_RESPONSE', ids: ['12\n34'] });
+  assert.deepStrictEqual(bad.responses, [{ error: 'invalid' }]);
+  const good = loadBridgeTransport();
+  good.reply({ type: 'RCF_EXPORT_RESPONSE', ids: [33], filters: { unrelated: 'no', rcf_premium_min: '3' } });
+  assert.deepStrictEqual(good.responses, [{ ids: [33], filters: { rcf_premium_min: '3' } }]);
 });
 
 function loadPresence() {

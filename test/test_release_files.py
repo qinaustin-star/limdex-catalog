@@ -19,6 +19,14 @@ class PayloadTests(unittest.TestCase):
         (self.package / "LICENSE").write_text("Fixture notice", encoding="utf-8")
         self.source = {"commit": "a" * 40}
 
+    def test_rebuilding_after_checkout_preserves_companion_hash(self):
+        import os
+        write_archive(self.package, {"LICENSE"}, self.out, self.source)
+        first = self.out.read_bytes()
+        os.utime(self.package / "LICENSE", (1600000000, 1600000000))
+        write_archive(self.package, {"LICENSE"}, self.out, self.source)
+        self.assertEqual(first, self.out.read_bytes())
+
     def test_all_files_and_archive_hashes_match(self):
         write_archive(self.package, {"LICENSE"}, self.out, self.source)
         with zipfile.ZipFile(self.out) as archive:

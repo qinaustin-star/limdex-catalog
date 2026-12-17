@@ -1,84 +1,84 @@
-// Rolimons Custom Filters — isolated-world bridge
-// Runs in the default ISOLATED world so it has access to chrome.runtime
-// messaging (which MAIN-world scripts can't use). Relays export requests
-// from the popup to the MAIN-world content script via window.postMessage,
-// then forwards the response back to the popup.
+// The companion popup may stage these values only after the user chooses Stage.
+// Keep numeric item IDs and known site preference keys. Never relay arbitrary objects.
+(() => {
+  'use strict';
+  if (location.pathname !== '/catalog' && location.pathname !== '/catalog/') return;
+  const api = globalThis.browser || chrome;
+  const origin = location.origin;
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message.type !== 'RCF_EXPORT_REQUEST') return false;
-
-  // Listen for the MAIN-world script's reply (with a timeout backstop so a
-  // never-answered request can't leak a listener forever)
-  let settled = false;
-  const handler = (e) => {
-    if (e.source !== window || !e.data || e.data.type !== 'RCF_EXPORT_RESPONSE') return;
-    if (settled) return;
-    settled = true;
-    clearTimeout(timer);
-    window.removeEventListener('message', handler);
-    if (e.data.error === 'loading') sendResponse({ error: 'loading' });
-    else sendResponse({ ids: e.data.ids, filters: e.data.filters });
-  };
-  const timer = setTimeout(() => {
-    if (settled) return;
-    settled = true;
-    window.removeEventListener('message', handler);
-    sendResponse({ error: 'timeout' });
-  }, 10000);
-  window.addEventListener('message', handler);
-
-  // Ask the MAIN-world script to compute the export list
-  window.postMessage({ type: 'RCF_EXPORT_REQUEST' }, '*');
-
-  return true; // keep the message channel open for the async sendResponse
-});
-
-// Sync the gear settings (saved in chrome.storage.local by the popup) into
-// the page's localStorage so the MAIN-world content.js can read
-// rcf_drop_cfg — the popup's own localStorage is a different origin and
-// invisible to the page.
-function syncDropCfg() {
-  chrome.storage.local.get('rcfDropCfg', (res) => {
-    if (chrome.runtime.lastError) return;
-    if (res && res.rcfDropCfg !== undefined) {
-      try {
-        localStorage.setItem('rcf_drop_cfg', JSON.stringify(res.rcfDropCfg));
-      } catch (e) {}
-    }
-  });
-  // Same pattern for the on/off flag: the popup writes intent to
-  // chrome.storage even when no catalog page is open; we land it in the
-  // page's localStorage (read by content.js at buildUi) and also push a live
-  // message so an already-open page applies it immediately.
-  chrome.storage.local.get('rcfDropEnabled', (res) => {
-    if (chrome.runtime.lastError) return;
-    const on = !!(res && res.rcfDropEnabled);
-    try { localStorage.setItem('rcf_drop_enabled', String(on)); } catch (e) {}
-    window.postMessage({ type: 'RCF_DROP_STATE', from: 'bridge', enabled: on }, '*');
-  });
-}
-
-if (chrome.storage.onChanged) {
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
-    if (changes.rcfDropCfg) {
-      try { localStorage.setItem('rcf_drop_cfg', JSON.stringify(changes.rcfDropCfg.newValue)); }
-      catch (e) {}
-    }
-    if (changes.rcfDropEnabled) {
-      const on = !!changes.rcfDropEnabled.newValue;
-      try { localStorage.setItem('rcf_drop_enabled', String(on)); } catch (e) {}
-      window.postMessage({ type: 'RCF_DROP_STATE', from: 'bridge', enabled: on }, '*');
-    }
-  });
-}
-
-// The page's own toggle announces flips back through postMessage — write them
-// into chrome.storage so the popup shows the same state next time it opens.
-window.addEventListener('message', (e) => {
-  if (e.source !== window || !e.data) return;
-  if (e.data.type === 'RCF_DROP_STATE' && e.data.from === 'page') {
-    chrome.storage.local.set({ rcfDropEnabled: !!e.data.enabled });
+  function validId(id) {
+    if (typeof id === 'string' && !/^[1-9][0-9]{0,15}$/.test(id)) return false;
+    return (typeof id === 'number' || typeof id === 'string') &&
+      Number.isSafeInteger(Number(id)) && Number(id) > 0;
   }
-});
-syncDropCfg();
+
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (sender.id !== chrome.runtime.id || message?.type !== 'RCF_EXPORT_REQUEST') return false;
+    function finish(reply) {
+      clearTimeout(timer);
+      window.removeEventListener('message', receive);
+      respond(reply);
+    }
+    function receive(event) {
+      if (event.origin !== origin || event.source !== window ||
+          event.data?.type !== 'RCF_EXPORT_RESPONSE') return;
+      const { ids, error } = event.data;
+      if (error === 'loading') return finish({ error: 'loading' });
+      if (!Array.isArray(ids) || ids.length > 50000) return finish({ error: 'invalid' });
+      for (const id of ids) {
+        if (!validId(id)) return finish({ error: 'invalid' });
+      }
+      const filters = {};
+      const entries = Object.entries(event.data.filters || {});
+      if (entries.length > 100) return finish({ error: 'invalid' });
+      for (const [key, value] of entries) {
+        if (/^rcf_(?:(?:native_btn|native_txt|premium|custom)_[\w-]+|deleted_items|drop_cfg|drop_enabled)$/.test(key)
+            && typeof value === 'string') filters[key] = value;
+      }
+      if (JSON.stringify(filters).length > 65536) return finish({ error: 'invalid' });
+      finish({ ids, filters });
+    }
+    const timer = setTimeout(() => finish({ error: 'timeout' }), 5000);
+    window.addEventListener('message', receive);
+    window.postMessage({ type: 'RCF_EXPORT_REQUEST' }, origin);
+    return true;
+  });
+
+  // Mirror only the drop settings the page needs. Saved lists stay on that origin.
+  function apply(values) {
+    try {
+      if (values.rcfDropCfg) {
+        localStorage.setItem('rcf_drop_cfg', JSON.stringify(values.rcfDropCfg));
+        if (typeof values.rcfDropEnabled !== 'boolean') {
+          window.postMessage({ type: 'RCF_DROP_CONFIG', from: 'bridge' }, origin);
+        }
+      }
+      if (typeof values.rcfDropEnabled === 'boolean') {
+        localStorage.setItem('rcf_drop_enabled', String(values.rcfDropEnabled));
+        window.postMessage({ type: 'RCF_DROP_STATE', from: 'bridge',
+          enabled: values.rcfDropEnabled }, origin);
+      }
+    } catch {
+      // The user may have disabled site storage.
+    }
+  }
+  const keys = ['rcfDropCfg', 'rcfDropEnabled'];
+  api.storage.local.get(keys).then(apply).catch(() => {});
+  api.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const values = {};
+    for (const key of keys) {
+      if (changes[key] && changes[key].oldValue !== changes[key].newValue) {
+        values[key] = changes[key].newValue;
+      }
+    }
+    apply(values);
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window || event.origin !== origin) return;
+    const data = event.data;
+    if (data?.type === 'RCF_DROP_STATE' && data.from === 'page' && typeof data.enabled === 'boolean') {
+      api.storage.local.set({ rcfDropEnabled: data.enabled }).catch(() => {});
+    }
+  });
+})();
