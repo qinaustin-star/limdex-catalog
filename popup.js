@@ -1,12 +1,12 @@
 // Rolimons Custom Filters — popup script
 
+const extensionApi = globalThis.browser || chrome;
 const statusEl      = document.getElementById('status');
 const statusText    = document.getElementById('status-text');
 const outputEl      = document.getElementById('output');
 const previewOptions = document.getElementById('preview-options');
 const btnCopy       = document.getElementById('btn-copy');
 const btnDownload   = document.getElementById('btn-download');
-const btnAppExport  = document.getElementById('btn-app-export');
 const customInput   = document.getElementById('custom-divider');
 const btnSettings   = document.getElementById('btn-settings');
 const settingsView  = document.getElementById('settings-view');
@@ -19,7 +19,6 @@ let settingsVisit = 0;
 // --- divider state ---
 let currentPreset = 'newline'; // active preset key
 let rawIds = [];               // last fetched ID array, re-joined on divider change
-let lastFilters = null;        // filter snapshot accompanying the last export
 let exportRequest = 0;
 
 function getDivider() {
@@ -60,7 +59,9 @@ function setStatus(type, text) {
 
 function setResults(ids, filters) {
   rawIds = ids;
-  lastFilters = filters || null;
+  // @companion
+  updateStage(ids, filters);
+  // @end-companion
 
   if (!ids || ids.length === 0) {
     setStatus('', 'No matching items.');
@@ -68,7 +69,6 @@ function setResults(ids, filters) {
     outputEl.hidden = previewOptions.hidden = true;
     btnCopy.disabled = true;
     btnDownload.disabled = true;
-    btnAppExport.disabled = true;
     return;
   }
 
@@ -77,7 +77,6 @@ function setResults(ids, filters) {
   setStatus('ready', ids.length + ' ID' + (ids.length !== 1 ? 's' : '') + ' ready.');
   btnCopy.disabled = false;
   btnDownload.disabled = false;
-  btnAppExport.disabled = false;
 }
 
 // --- fetch from content script ---
@@ -85,16 +84,17 @@ async function doExport() {
   const request = ++exportRequest;
   setStatus('loading', 'Loading items...');
   rawIds = [];
-  lastFilters = null;
+  // @companion
+  updateStage([], null);
+  // @end-companion
   outputEl.value = '';
   outputEl.hidden = previewOptions.hidden = true;
   btnCopy.disabled = true;
   btnDownload.disabled = true;
-  btnAppExport.disabled = true;
 
   let tabs;
   try {
-    tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    tabs = await extensionApi.tabs.query({ active: true, currentWindow: true });
   } catch {
     if (request === exportRequest) setStatus('error', 'Could not read active tab.');
     return;
@@ -107,32 +107,44 @@ async function doExport() {
     return;
   }
 
+  // @companion
   if (tab.url && !/^https:\/\/www\.rolimons\.com\/catalog(?:[/?#]|$)/i.test(tab.url)) {
     setStatus('', 'Open Rolimons Catalog.');
     return;
   }
 
-  chrome.tabs.sendMessage(tab.id, { type: 'RCF_EXPORT_REQUEST' }, (response) => {
-    if (request !== exportRequest) return;
-    if (chrome.runtime.lastError) {
-      setStatus('error', 'Extension not ready. Reload Catalog.');
-      return;
-    }
-    if (response?.error === 'timeout') {
-      setStatus('error', 'Catalog did not respond. Reload Catalog.');
-      return;
-    }
-
-    if (!response || !Array.isArray(response.ids)) {
-      setStatus('error', 'Invalid page response.');
-      return;
-    }
-
-    setResults(response.ids, response.filters);
-  });
+  // @end-companion
+  let response;
+  try {
+    response = await extensionApi.tabs.sendMessage(tab.id, { type: 'RCF_EXPORT_REQUEST' });
+  } catch {
+    if (request === exportRequest) setStatus('', 'Open or reload Rolimon’s Catalog.');
+    return;
+  }
+  if (request !== exportRequest) return;
+  if (response?.error === 'loading') {
+    setStatus('', 'Catalog is loading. Reopen the popup.');
+    return;
+  }
+  if (response?.error === 'timeout') {
+    setStatus('error', 'Catalog did not respond. Reload Catalog.');
+    return;
+  }
+  if (!response || !Array.isArray(response.ids) || response.error) {
+    setStatus('error', 'Invalid page response.');
+    return;
+  }
+  setResults(response.ids, response.filters);
 }
 
-// --- App Export: native messaging -> Rolimons App config.json ---
+// @companion
+const btnAppExport = document.getElementById('btn-app-export');
+let lastFilters = null;
+function updateStage(ids, filters) {
+  lastFilters = filters || null;
+  btnAppExport.disabled = !ids?.length;
+}
+
 // Sends the raw ID list plus the current filter snapshot to the native host,
 // which stages both into the sibling Rolimons App's adurite.pending_app_export
 // (the App's Deals tab then Load/Unload/Load-filters from there).
@@ -162,6 +174,7 @@ btnAppExport.addEventListener('click', () => {
   }
 });
 
+// @end-companion
 // --- copy & download ---
 btnCopy.addEventListener('click', async () => {
   if (!outputEl.value) return;
@@ -185,7 +198,8 @@ btnDownload.addEventListener('click', () => {
   a.href     = url;
   a.download = 'rolimons-export-' + new Date().toISOString().slice(0, 10) + '.txt';
   a.click();
-  URL.revokeObjectURL(url);
+  // Firefox starts reading the blob after the click handler returns.
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 });
 
 // --- settings (gear): Drop Detection config in chrome.storage.local ---
@@ -206,7 +220,7 @@ let dropCfgInitFailed = false;
 
 async function initializeDropCfg() {
   const keys = ['rcfDropCfg', 'rcfDefaultTiersLoaded'];
-  const saved = await chrome.storage.local.get(keys);
+  const saved = await extensionApi.storage.local.get(keys);
   if (saved.rcfDefaultTiersLoaded) return;
 
   let cfg = saved.rcfDropCfg;
@@ -217,15 +231,15 @@ async function initializeDropCfg() {
     } catch (e) {}
     if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
       cfg = Object.assign({}, DROP_DEFAULTS, legacy);
-      await chrome.storage.local.set({ rcfDropCfg: cfg });
+      await extensionApi.storage.local.set({ rcfDropCfg: cfg });
     }
   }
   if (cfg && Array.isArray(cfg.tiers) && cfg.tiers.length) {
-    await chrome.storage.local.set({ rcfDefaultTiersLoaded: true });
+    await extensionApi.storage.local.set({ rcfDefaultTiersLoaded: true });
     return;
   }
 
-  const response = await fetch(chrome.runtime.getURL('Values.txt'));
+  const response = await fetch(extensionApi.runtime.getURL('Values.txt'));
   if (!response.ok) throw new Error('Bundled tiers unavailable');
   const tokens = (await response.text()).split(/[,\r\n]+/)
     .map(s => s.trim()).filter(Boolean);
@@ -236,29 +250,29 @@ async function initializeDropCfg() {
   }
 
   // Recheck after reading the file so a concurrent settings save wins.
-  const latest = await chrome.storage.local.get(keys);
+  const latest = await extensionApi.storage.local.get(keys);
   if (latest.rcfDefaultTiersLoaded) return;
   const current = Object.assign({}, DROP_DEFAULTS, latest.rcfDropCfg || cfg);
   const changes = { rcfDefaultTiersLoaded: true };
   if (!Array.isArray(current.tiers) || !current.tiers.length) {
     changes.rcfDropCfg = Object.assign({}, current, { tiers });
   }
-  await chrome.storage.local.set(changes);
+  await extensionApi.storage.local.set(changes);
 }
 
-function loadDropCfg(cb) {
-  dropCfgReady.then(() => {
-    chrome.storage.local.get('rcfDropCfg', (res) => {
-      if (dropCfgInitFailed) {
-        settingsStatus.textContent = 'Could not load bundled tiers.';
-        settingsStatus.dataset.state = 'error';
-      }
-      if (chrome.runtime.lastError) { cb(Object.assign({}, DROP_DEFAULTS)); return; }
-      const cfg = res && res.rcfDropCfg;
-      cb(cfg && typeof cfg === 'object' ? Object.assign({}, DROP_DEFAULTS, cfg)
-                                        : Object.assign({}, DROP_DEFAULTS));
-    });
-  });
+async function loadDropCfg(cb) {
+  await dropCfgReady;
+  let cfg;
+  try {
+    cfg = (await extensionApi.storage.local.get('rcfDropCfg')).rcfDropCfg;
+  } catch {
+    dropCfgInitFailed = true;
+  }
+  if (dropCfgInitFailed) {
+    settingsStatus.textContent = 'Could not load bundled tiers.';
+    settingsStatus.dataset.state = 'error';
+  }
+  cb(Object.assign({}, DROP_DEFAULTS, cfg || {}));
 }
 
 const settingsStatus  = document.getElementById('settings-status');
@@ -316,7 +330,7 @@ async function saveSettingsForm() {
   settingsStatus.dataset.state = '';
   settingsDirty = false;
   try {
-    await chrome.storage.local.set({ rcfDefaultTiersLoaded: true, rcfDropCfg: {
+    await extensionApi.storage.local.set({ rcfDefaultTiersLoaded: true, rcfDropCfg: {
       max_value_threshold: maxT, price_ranges, whitelist, tiers,
     }});
     settingsStatus.textContent = 'Saved.';

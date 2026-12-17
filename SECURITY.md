@@ -4,6 +4,12 @@ Use the repository’s **Security** tab and **Report a vulnerability** if availa
 
 Include the affected version or commit, platform, observed impact and steps using synthetic data. Remove account names, file paths, tokens, private URLs and metadata from images. Never attach settings, session files, raw logs, real trades or recipient lists. If access may have leaked, stop affected services, revoke sessions and rotate the exposed secrets at their providers. Deleting a file leaves earlier copies intact.
 
+## Chrome Web Store and Firefox Add-ons builds
+
+The [standalone builds](stores/BUILD.md) read item IDs and statistics on the Rolimon’s catalog. The popup asks the active tab for matching IDs. It receives only validated IDs or a status. The website can change those IDs and any preferences in its own site storage. Use the preview to check the list. Copy and Download are user actions. Browser extension storage keeps Drop Detection preferences. Uninstall to remove those preferences and clear site data to remove the page copies and saved filters. Clearing site data may also sign you out.
+
+These builds request only storage. They omit the background service, staging host and other page integrations. The remaining sections refer to the companion build.
+
 ## Limdex Catalog data boundaries
 
 Content scripts run on matching Rolimon’s catalog, deals and player pages. The website sees normal page requests. Page scripts can read site-local filter setups and hidden item IDs. Chrome extension storage holds preferences such as thresholds. Keep copied or downloaded ID lists private.

@@ -16,7 +16,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     settled = true;
     clearTimeout(timer);
     window.removeEventListener('message', handler);
-    sendResponse({ ids: e.data.ids, filters: e.data.filters });
+    if (e.data.error === 'loading') sendResponse({ error: 'loading' });
+    else sendResponse({ ids: e.data.ids, filters: e.data.filters });
   };
   const timer = setTimeout(() => {
     if (settled) return;

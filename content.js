@@ -5,6 +5,7 @@
 (function () {
   'use strict';
 
+  if (location.pathname !== '/catalog' && location.pathname !== '/catalog/') return;
   if (window.__rcfInitialized) return;
   window.__rcfInitialized = true;
   window.deleteMode = false; // tracks delete mode state
@@ -34,6 +35,7 @@
 
   const DEBUG_PREFIX = '[Rolimons Custom Filters]';
 
+  // @companion
   // Snapshot helper on window (script-load scope) so every caller can reach
   // it regardless of the file's mixed scoping; snapshotCurrentFilters below
   // serves the config-save path, this one the export path.
@@ -48,6 +50,7 @@
     return snapshot;
   };
 
+  // @end-companion
   function debounce(fn, delay) {
     let timer = null;
     return function (...args) {
@@ -104,7 +107,7 @@
   }
 
   function numInRange(v, min, max) {
-    if (typeof v !== 'number') return false; // null (bundles/unvalued) never passes an active filter
+    if (!Number.isFinite(v)) return false; // null (bundles/unvalued) never passes an active filter
     if (min !== null && v < min) return false;
     if (max !== null && v > max) return false;
     return true;
@@ -129,7 +132,8 @@
       const raw = localStorage.getItem(DROP_CFG_KEY);
       if (raw) {
         const cfg = JSON.parse(raw);
-        if (cfg && typeof cfg === 'object') return Object.assign({}, DROP_DEFAULTS, cfg);
+        if (cfg && Array.isArray(cfg.tiers) && Array.isArray(cfg.price_ranges || []) &&
+            Array.isArray(cfg.whitelist || [])) return Object.assign({}, DROP_DEFAULTS, cfg);
       }
     } catch (e) {}
     return Object.assign({}, DROP_DEFAULTS);
@@ -180,7 +184,7 @@
       if (min !== null || max !== null) st.active = true;
     }
     if (dropDetectionEnabled()) {
-      st.drop = true;
+      st.drop = loadDropCfg();
       st.active = true;
     }
     return st;
@@ -197,8 +201,7 @@
       // Drop Detection hides items that WOULD be removed by drop detection
       // (price/RAP collapsed below the previous value tier) and shows
       // everything else. No tiers configured = nothing is a candidate.
-      const cfg = loadDropCfg();
-      if (cfg.tiers.length && isDropCandidate(item, cfg)) return false;
+      if (st.drop.tiers.length && isDropCandidate(item, st.drop)) return false;
     }
     return true;
   }
@@ -256,7 +259,7 @@ configsWrapper.innerHTML = `
   <div class="dropdown-menu rounded-0" style="min-width: 280px;" role="menu" aria-labelledby="config-dropdown-text" id="config-dropdown-menu">
     <div id="configs-list-container"></div>
     <div class="dropdown-divider"></div>
-    <div class="dropdown-item px-2 d-flex" onclick="event.stopPropagation();">
+    <div class="dropdown-item px-2 d-flex" id="new-config-form">
       <input type="text" id="new-config-name" class="form-control form-control-sm mr-1" placeholder="New config...">
       <button class="btn btn-sm btn-primary" id="new-config-btn">Add</button>
     </div>
@@ -301,19 +304,25 @@ function setDropEnabled(enabling, quiet) {
 
 dropToggleBtn.addEventListener('click', () => {
   const enabling = !dropToggleBtn.classList.contains('btn-secondary');
-  // Announce page flips so bridge.js mirrors them into chrome.storage and
-  // the popup's Enabled checkbox stays truthful.
+  // Share the on-page toggle with other open catalog tabs.
   if (setDropEnabled(enabling, false))
-    window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: enabling }, '*');
+    window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: enabling }, location.origin);
 });
 
 // Popup-driven flips (applied live to an already-open page). If enabling is
 // refused here, announce the refusal so stored state corrects itself.
 window.addEventListener('message', (e) => {
-  if (e.source !== window || !e.data) return;
-  if (e.data.type !== 'RCF_DROP_STATE' || e.data.from !== 'bridge') return;
-  if (!setDropEnabled(!!e.data.enabled, true))
-    window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: false }, '*');
+  if (e.source !== window || e.origin !== location.origin || !e.data) return;
+  if (e.data.from !== 'bridge') return;
+  if (e.data.type === 'RCF_DROP_CONFIG' && dropDetectionEnabled()) {
+    const enabled = loadDropCfg().tiers.length > 0;
+    setDropEnabled(enabled, true);
+    if (!enabled) window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: false }, location.origin);
+    return;
+  }
+  if (e.data.type !== 'RCF_DROP_STATE' || typeof e.data.enabled !== 'boolean') return;
+  if (!setDropEnabled(e.data.enabled, true))
+    window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: false }, location.origin);
 });
 // Restore enabled state from before the reload
 if (localStorage.getItem('rcf_drop_enabled') === 'true') renderDropToggle(true);
@@ -366,10 +375,11 @@ deleteToggleBtn.addEventListener('click', (e) => {
 
 // --- Config Management state and functions ---
 function loadConfigs() {
-  let configs = {};
+  const configs = Object.create(null);
   try {
     const raw = localStorage.getItem('rcf_saved_configs');
-    if (raw) configs = JSON.parse(raw);
+    const value = raw && JSON.parse(raw);
+    if (value && typeof value === 'object' && !Array.isArray(value)) Object.assign(configs, value);
   } catch(e) {}
   return configs;
 }
@@ -378,26 +388,22 @@ function saveConfigs(configs) {
   localStorage.setItem('rcf_saved_configs', JSON.stringify(configs));
 }
 
+// Drop Detection is a browser preference shared across named filter setups.
+function setupKey(key) {
+  return /^rcf_(?:(?:native_btn|native_txt|premium|custom)_[\w-]+|deleted_items)$/.test(key);
+}
+
 function snapshotCurrentFilters() {
   const snapshot = {};
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key.startsWith('rcf_custom_') || key === 'rcf_deleted_items' || key === 'rcf_drop_enabled' || key === 'rcf_drop_cfg')) {
-      snapshot[key] = localStorage.getItem(key);
-    }
+    if (setupKey(key)) snapshot[key] = localStorage.getItem(key);
   }
   return snapshot;
 }
 
 function clearCurrentFilters() {
-  const keysToRemove = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && (key.startsWith('rcf_native_btn_') || key.startsWith('rcf_native_txt_') || key.startsWith('rcf_premium_') || key.startsWith('rcf_custom_') || key === 'rcf_deleted_items' || key === 'rcf_drop_enabled')) {
-      keysToRemove.push(key);
-    }
-  }
-  for (const k of keysToRemove) localStorage.removeItem(k);
+  for (const key of Object.keys(snapshotCurrentFilters())) localStorage.removeItem(key);
 }
 
 function renderConfigs() {
@@ -432,53 +438,45 @@ function renderConfigs() {
 }
 
 function setupConfigListeners() {
-  console.log(DEBUG_PREFIX, 'Setting up config listeners...');
   const configsListContainer = document.getElementById('configs-list-container');
   const newConfigNameInput = document.getElementById('new-config-name');
   const newConfigBtn = document.getElementById('new-config-btn');
+  document.getElementById('new-config-form').addEventListener('click', e => e.stopPropagation());
 
-  console.log(DEBUG_PREFIX, 'configsListContainer found?', !!configsListContainer);
 
   if (configsListContainer) renderConfigs();
 
   if (configsListContainer) {
     configsListContainer.addEventListener('click', (e) => {
       e.stopPropagation();
-      console.log(DEBUG_PREFIX, 'Config list clicked', e.target);
       const btn = e.target.closest('button[data-action]');
       if (!btn) {
-        console.log(DEBUG_PREFIX, 'No data-action button found in click path');
         return;
       }
       const action = btn.dataset.action;
       const name = btn.dataset.name;
-      console.log(DEBUG_PREFIX, 'Config action:', action, 'Name:', name);
       const configs = loadConfigs();
       
       if (action === 'delete') {
         delete configs[name];
         saveConfigs(configs);
         renderConfigs();
-        console.log(DEBUG_PREFIX, 'Config deleted');
       } else if (action === 'save') {
         configs[name] = snapshotCurrentFilters();
         saveConfigs(configs);
         renderConfigs();
-        console.log(DEBUG_PREFIX, 'Config saved');
         btn.textContent = 'Saved!';
         setTimeout(() => btn.textContent = 'Save', 1000);
       } else if (action === 'load') {
         const state = configs[name];
         if (state) {
-          console.log(DEBUG_PREFIX, 'Loading config state:', state);
           clearCurrentFilters();
           for (const [k, v] of Object.entries(state)) {
-            localStorage.setItem(k, v);
+            if (typeof v === 'string' && setupKey(k)) {
+              localStorage.setItem(k, v);
+            }
           }
-          console.log(DEBUG_PREFIX, 'Reloading page to apply...');
           location.reload();
-        } else {
-          console.log(DEBUG_PREFIX, 'Config state was null/empty for', name);
         }
       }
     });
@@ -489,7 +487,6 @@ function setupConfigListeners() {
       e.preventDefault();
       e.stopPropagation();
       const name = newConfigNameInput.value.trim();
-      console.log(DEBUG_PREFIX, 'Add config clicked, name:', name);
       if (!name) return;
       const configs = loadConfigs();
       configs[name] = snapshotCurrentFilters();
@@ -590,9 +587,17 @@ document.getElementById('clear-all-filters-btn').addEventListener('click', (e) =
     if (k && k.startsWith('rcf_custom_')) rcfCustomKeys.push(k);
   }
   for (const k of rcfCustomKeys) localStorage.removeItem(k);
+  // Clear must also undo exclusions, including after reopening the browser.
+  window.__rcfDeletedItems.clear();
+  localStorage.removeItem('rcf_deleted_items');
+  window.deleteMode = false;
+  const remove = document.getElementById('delete-mode-toggle');
+  remove.classList.toggle('active', false);
+  remove.setAttribute('aria-pressed', 'false');
   // Deactivate Drop Detection too
   renderDropToggle(false);
   localStorage.setItem('rcf_drop_enabled', 'false');
+  window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: false }, location.origin);
   document.getElementById('filter-button-custom-clear-all').style.display = 'none';
 
   // Re-run filter with everything cleared
@@ -606,12 +611,9 @@ document.addEventListener('click', (e) => {
   // Prevent the toggle button itself from triggering a delete
   if (e.target.closest('#delete-mode-toggle')) return;
 
-  // Always block link navigation while in delete mode
-  const anchor = e.target.closest('a[href]');
-  if (anchor) e.preventDefault();
-
   const cell = e.target.closest('.mix_item');
   if (cell) {
+    e.preventDefault();
     e.stopPropagation();
     // Extract bare asset ID from the <a href="/item/ITEMID"> inside the cell
     const cellAnchor = cell.querySelector('a[href]');
@@ -958,6 +960,7 @@ document.addEventListener('click', (e) => {
       // If no custom filters at all, run natively
       if (min === null && max === null && !ext.active && !hasDeleted) {
         const result = original_filter_control_handler.apply(this, arguments);
+        // @companion
         // Keep the Deals-page copy in sync even on the native path, so a
         // Clear-All doesn't leave rcf_allowed_items restricted to a stale set.
         try {
@@ -965,14 +968,8 @@ document.addEventListener('click', (e) => {
         } catch (e) {
           console.error(DEBUG_PREFIX, 'Failed to save allowed items for Deals page', e);
         }
+        // @end-companion
         return result;
-      }
-
-      console.log(DEBUG_PREFIX, `Intercepted filter request. Premium (Min: ${min}, Max: ${max}), Custom filters active: ${ext.active}. Deleted: ${window.__rcfDeletedItems ? window.__rcfDeletedItems.size : 0}.`);
-      if (hasDeleted) {
-        console.log(DEBUG_PREFIX, 'Deleted Set contents:', [...window.__rcfDeletedItems]);
-        const sampleKeys = Object.keys(window.item_details).slice(0, 3);
-        console.log(DEBUG_PREFIX, 'Sample item_details keys:', sampleKeys);
       }
 
       // 1. Backup the true data
@@ -980,26 +977,21 @@ document.addEventListener('click', (e) => {
       
       // 2. Create the filtered dataset
       const filtered_item_details = {};
-      let hiddenCount = 0;
-      let shownCount = 0;
 
       for (const key in real_item_details) {
         // Skip permanently deleted items
         if (hasDeleted && window.__rcfDeletedItems.has(String(key))) {
-          hiddenCount++;
           continue;
         }
 
         // Extended custom filters (copies/hoarded/sellers/owners)
         if (ext.active && !passesExtendedCustomFilters(real_item_details[key], ext)) {
-          hiddenCount++;
           continue;
         }
 
         // If no price filter active, just pass through (only deletion filtering needed)
         if (min === null && max === null) {
           filtered_item_details[key] = real_item_details[key];
-          shownCount++;
           continue;
         }
 
@@ -1011,30 +1003,21 @@ document.addEventListener('click', (e) => {
 
         // Ensure we have a valid positive Best Price
         if (typeof bestPrice !== 'number' || bestPrice <= 0) {
-           hiddenCount++;
-           continue; 
+           continue;
         }
 
         // Base defaults to value, falling back to rap if value isn't sane
         const base = (typeof value === 'number' && value > 0) ? value : rap;
         if (typeof base !== 'number' || base <= 0) {
-           hiddenCount++;
-           continue; 
+           continue;
         }
 
         const pct = ((bestPrice - base) / base) * 100;
         const passMin = min === null || pct >= min;
         const passMax = max === null || pct <= max;
 
-        if (passMin && passMax) {
-          filtered_item_details[key] = item;
-          shownCount++;
-        } else {
-          hiddenCount++;
-        }
+        if (passMin && passMax) filtered_item_details[key] = item;
       }
-
-      console.log(DEBUG_PREFIX, `Trojan Data injected! Hidden: ${hiddenCount}, Passing: ${shownCount}`);
 
       // 3. Swap the data mid-flight
       window.item_details = filtered_item_details;
@@ -1042,13 +1025,12 @@ document.addEventListener('click', (e) => {
       // 4. Run the vanilla script (it will seamlessly use the filtered data and update pagination perfectly!)
       try {
         original_filter_control_handler.apply(this, arguments);
-      } catch (err) {
-        console.error(DEBUG_PREFIX, 'Vanilla script crashed during hooked execution:', err);
+      } finally {
+        // Never leave the page's data filtered if its own handler throws.
+        window.item_details = real_item_details;
       }
 
-      // 5. Instantly restore the true data so we don't permanently corrupt the global state
-      window.item_details = real_item_details;
-
+      // @companion
       // 6. Save the allowed items array to localStorage so the Deals page can read it
       // getExportIds is hoisted/available here and returns exactly what passed all filters
       try {
@@ -1056,9 +1038,9 @@ document.addEventListener('click', (e) => {
       } catch (e) {
         console.error(DEBUG_PREFIX, 'Failed to save allowed items for Deals page', e);
       }
+      // @end-companion
     };
     
-    console.log(DEBUG_PREFIX, 'Successfully deployed Data Layer Hook on filter_control_handler!');
   }
 
   // Returns an array of numeric asset IDs that pass ALL currently active filters:
@@ -1119,15 +1101,23 @@ document.addEventListener('click', (e) => {
   // which relays messages from the popup. postMessage is the only way to
   // cross the MAIN-world / ISOLATED-world boundary.
   window.addEventListener('message', (e) => {
-    if (e.source !== window || !e.data || e.data.type !== 'RCF_EXPORT_REQUEST') return;
+    if (e.source !== window || e.origin !== location.origin || !e.data || e.data.type !== 'RCF_EXPORT_REQUEST') return;
+    if (!Array.isArray(window.displayable_item_array)) {
+      window.postMessage({ type: 'RCF_EXPORT_RESPONSE', error: 'loading' }, location.origin);
+      return;
+    }
     const ids = getExportIds();
-    window.postMessage({ type: 'RCF_EXPORT_RESPONSE', ids, filters: window.rcfSnapshotFilters() }, '*');
+    const reply = { type: 'RCF_EXPORT_RESPONSE', ids };
+    // @companion
+    reply.filters = window.rcfSnapshotFilters();
+    // @end-companion
+    window.postMessage(reply, location.origin);
   });
 
   function init() {
-    buildUi();
     injectDataLayerHook();
-    console.log(DEBUG_PREFIX, 'Initialized.');
+    buildUi();
+    if (dropDetectionEnabled() || window.__rcfDeletedItems.size) window.filter_control_handler();
   }
 
   waitFor(

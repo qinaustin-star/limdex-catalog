@@ -21,6 +21,7 @@ jobs:
           for file in *.js; do node --check "$file"; done
           python -c "import ast,pathlib; [ast.parse(p.read_text(encoding='utf-8-sig')) for p in pathlib.Path('.').glob('*.py')]"
       - name: Extension checks
-        run: node --test test/ux_proposals.test.js
+        run: node --test test/ux_proposals.test.js test/store_bridge.test.js
       - run: python -m unittest discover -s test
       - run: python tools/package_extension.py
+      - run: python tools/package_stores.py

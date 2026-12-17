@@ -6,6 +6,12 @@ Filter the Rolimon’s catalog in Chrome, save setups and export matching IDs. N
 
 [More offline examples](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Limdex projects](https://github.com/qinaustin-star/limdex)
 
+## Browser store editions
+
+The [store builds](stores/BUILD.md) for desktop Chrome and Firefox filter the Rolimon’s catalog and export IDs. They run on the catalog page only. The only API permission is local storage. Both include saved setups, item exclusions and Drop Detection. **Clear** restores hidden items and switches off Drop Detection. Thresholds and the Drop Detection toggle apply across saved setups.
+
+Store builds omit Deals and player page changes, Market detection and Windows staging. Use one edition at a time. The instructions below describe the separate Chrome companion ZIP.
+
 ## Verify the source and ZIP
 
 Build Catalog from source to inspect the extension before loading it in Chrome. With repository access, check the owner and project against `qinaustin-star/limdex-catalog`. Start in an empty folder and save the commit ID.
@@ -51,7 +57,7 @@ Catalog does not need Credential Sync. See [permissions and removal](SECURITY.md
 Run these commands in the repository root with Node.js 22 or newer and Python 3.12. The packager writes `build/rolimons-extension.zip`.
 
 ```powershell
-node --test test/ux_proposals.test.js
+node --test test/ux_proposals.test.js test/store_bridge.test.js
 python -m unittest discover -s test
 python tools/package_extension.py
 ```

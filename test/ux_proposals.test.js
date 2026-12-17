@@ -89,9 +89,10 @@ function loadPopup(opts) {
         if (cb) cb(tabs);
         return Promise.resolve(tabs);
       },
-      sendMessage: (_id, _msg, cb) => {
-        if (o.deferSendMessage) { deferred.sendMsgCb = cb; return; }
-        cb({ ids: o.ids || [11, 22, 33], filters: null });
+      sendMessage: async () => {
+        if (o.deferSendMessage) return new Promise(resolve => { deferred.sendMsgCb = resolve; });
+        if (o.noReceiver) throw new Error('No receiver');
+        return { ids: o.ids || [11, 22, 33], filters: null };
       },
     },
     storage: {
@@ -271,6 +272,7 @@ function loadContentDropSlice(storageSeed) {
     repagination_required: false,
     filters: {},
     deleteMode: false,
+    __rcfDeletedItems: new Set(['a:99']),
   };
   const document = {
     getElementById: (id) => (els[id] = els[id] || makeEl(id)),
@@ -281,7 +283,7 @@ function loadContentDropSlice(storageSeed) {
     head: makeEl('head'),
   };
   const sandbox = {
-    document, window: win, localStorage: makeLocalStorage(storageSeed),
+    document, window: win, location: { origin: 'https://www.rolimons.com' }, localStorage: makeLocalStorage(storageSeed),
     alert: (m) => alerts.push(m), setTimeout: (f) => 0, clearTimeout() {},
     getComputedStyle: () => ({ backgroundColor: 'x', borderColor: 'y' }),
     console,
@@ -328,13 +330,13 @@ test('bridge-driven drop state update flips presentation', () => {
     rcf_drop_enabled: 'false', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
   });
   const handler = windowListeners.message[0];
-  handler({ source: win, data: { type: 'RCF_DROP_STATE', from: 'bridge', enabled: true } });
+  handler({ source: win, origin: 'https://www.rolimons.com', data: { type: 'RCF_DROP_STATE', from: 'bridge', enabled: true } });
   assert.strictEqual(dropBtn.textContent, 'Drop Detection');
   assert.strictEqual(dropBtn._attrs['aria-pressed'], 'true');
 });
 
 test('global filter reset returns drop toggle to Off presentation', () => {
-  const { dropBtn, els, localStorage } = loadContentDropSlice({
+  const { dropBtn, els, posted, localStorage, win } = loadContentDropSlice({
     rcf_drop_enabled: 'true', rcf_drop_cfg: JSON.stringify({ tiers: [100, 500] }),
   });
   assert.strictEqual(dropBtn.textContent, 'Drop Detection');
@@ -344,6 +346,9 @@ test('global filter reset returns drop toggle to Off presentation', () => {
   assert.strictEqual(dropBtn._attrs['aria-pressed'], 'false');
   assert.ok(dropBtn._classes.has('btn-primary'));
   assert.strictEqual(localStorage.getItem('rcf_drop_enabled'), 'false');
+  assert.ok(posted.some(m => m.type === 'RCF_DROP_STATE' && m.enabled === false));
+  assert.strictEqual(win.__rcfDeletedItems.size, 0);
+  assert.strictEqual(els['delete-mode-toggle']._attrs['aria-pressed'], 'false');
 });
 
 test('saved setup rows label actions, wrap long names and stay text-safe', () => {

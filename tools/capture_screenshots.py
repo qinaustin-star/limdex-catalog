@@ -41,7 +41,7 @@ def extension():
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
         p=browser.new_page(viewport={'width':680,'height':750},color_scheme='dark')
-        p.add_init_script("""(()=>{const data={rcfDefaultTiersLoaded:true,rcfDropCfg:{max_value_threshold:100000,price_ranges:[{low:0,high:5000,tol:50},{low:5001,high:20000,tol:100},{low:20001,high:100000,tol:200}],tiers:[1000,2500,5000,10000,25000,50000,100000],whitelist:[]}};window.chrome={runtime:{lastError:null,getURL:p=>'http://extension.test/'+p,sendNativeMessage:(_host,_data,cb)=>cb({ok:true,count:5})},tabs:{query:async()=>[{id:1,url:'https://www.rolimons.com/catalog'}],sendMessage:(_id,_msg,cb)=>cb({ids:[101,202,303,404,505],filters:null})},storage:{local:{get:(_keys,cb)=>{if(cb)cb({...data});return Promise.resolve({...data})},set:async obj=>Object.assign(data,obj)}}};})();""")
+        p.add_init_script("""(()=>{const data={rcfDefaultTiersLoaded:true,rcfDropCfg:{max_value_threshold:100000,price_ranges:[{low:0,high:5000,tol:50},{low:5001,high:20000,tol:100},{low:20001,high:100000,tol:200}],tiers:[1000,2500,5000,10000,25000,50000,100000],whitelist:[]}};window.chrome={runtime:{lastError:null,getURL:p=>'http://extension.test/'+p,sendNativeMessage:(_host,_data,cb)=>cb({ok:true,count:5})},tabs:{query:async()=>[{id:1,url:'https://www.rolimons.com/catalog'}],sendMessage:async()=>({ids:[101,202,303,404,505],filters:null})},storage:{local:{get:(_keys,cb)=>{if(cb)cb({...data});return Promise.resolve({...data})},set:async obj=>Object.assign(data,obj)}}};})();""")
         def serve(route):
             url=urlsplit(route.request.url)
             if url.hostname!='extension.test':return route.abort()
@@ -62,7 +62,7 @@ def extension():
         p.wait_for_function("document.querySelector('#set-tiers').value.length>0")
         save(p,'drop-settings.png',clip={'x':0,'y':0,'width':320,'height':round(p.locator('body').bounding_box()['height'])})
         # Only the host layout is stubbed. Render the real content script's panel.
-        p.route("http://extension.test/fixture", lambda r: r.fulfill(
+        p.route("http://extension.test/catalog", lambda r: r.fulfill(
             content_type="text/html", body="""<!doctype html><meta charset=utf-8>
             <style>body{background:#1a1a1c;color:white;font:14px sans-serif}
             .d-flex,.filter-range-pair{display:flex;gap:8px}.flex-wrap{flex-wrap:wrap}
@@ -72,7 +72,7 @@ def extension():
             <nav class="navbar" style="position:relative;height:48px"></nav><div class=filter_control_grid></div><div id=range-filters></div>
             <script>window.item_details={};window.filter_control_handler=()=>{};</script>
             <script src="content.js"></script>"""))
-        p.goto("http://extension.test/fixture")
+        p.goto("http://extension.test/catalog")
         p.locator("#filter-sellers-min").fill("3")
         p.locator("#filter-price-premium-max").fill("15")
         p.locator("#filter-price-premium-max").blur()

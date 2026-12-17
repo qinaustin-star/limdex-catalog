@@ -1,0 +1,76 @@
+// The catalog can control the page world. Only relay bounded, numeric IDs.
+// No page-supplied data is evaluated, fetched or passed to a native process.
+(() => {
+  'use strict';
+  if (location.pathname !== '/catalog' && location.pathname !== '/catalog/') return;
+  const api = globalThis.browser || chrome;
+  const origin = location.origin;
+
+  function validId(id) {
+    if (typeof id === 'string' && !/^[1-9][0-9]{0,15}$/.test(id)) return false;
+    return (typeof id === 'number' || typeof id === 'string') &&
+      Number.isSafeInteger(Number(id)) && Number(id) > 0;
+  }
+
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (sender.id !== chrome.runtime.id || message?.type !== 'RCF_EXPORT_REQUEST') return false;
+    function finish(reply) {
+      clearTimeout(timer);
+      window.removeEventListener('message', receive);
+      respond(reply);
+    }
+    function receive(event) {
+      if (event.origin !== origin || event.source !== window ||
+          event.data?.type !== 'RCF_EXPORT_RESPONSE') return;
+      const { ids, error } = event.data;
+      if (error === 'loading') return finish({ error: 'loading' });
+      if (!Array.isArray(ids) || ids.length > 50000) return finish({ error: 'invalid' });
+      for (const id of ids) {
+        if (!validId(id)) return finish({ error: 'invalid' });
+      }
+      finish({ ids });
+    }
+    const timer = setTimeout(() => finish({ error: 'timeout' }), 5000);
+    window.addEventListener('message', receive);
+    window.postMessage({ type: 'RCF_EXPORT_REQUEST' }, origin);
+    return true;
+  });
+
+  // Mirror only the drop settings the page needs. Saved lists stay on that origin.
+  function apply(values) {
+    try {
+      if (values.rcfDropCfg) {
+        localStorage.setItem('rcf_drop_cfg', JSON.stringify(values.rcfDropCfg));
+        if (typeof values.rcfDropEnabled !== 'boolean') {
+          window.postMessage({ type: 'RCF_DROP_CONFIG', from: 'bridge' }, origin);
+        }
+      }
+      if (typeof values.rcfDropEnabled === 'boolean') {
+        localStorage.setItem('rcf_drop_enabled', String(values.rcfDropEnabled));
+        window.postMessage({ type: 'RCF_DROP_STATE', from: 'bridge',
+          enabled: values.rcfDropEnabled }, origin);
+      }
+    } catch {
+      // The user may have disabled site storage.
+    }
+  }
+  const keys = ['rcfDropCfg', 'rcfDropEnabled'];
+  api.storage.local.get(keys).then(apply).catch(() => {});
+  api.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const values = {};
+    for (const key of keys) {
+      if (changes[key] && changes[key].oldValue !== changes[key].newValue) {
+        values[key] = changes[key].newValue;
+      }
+    }
+    apply(values);
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window || event.origin !== origin) return;
+    const data = event.data;
+    if (data?.type === 'RCF_DROP_STATE' && data.from === 'page' && typeof data.enabled === 'boolean') {
+      api.storage.local.set({ rcfDropEnabled: data.enabled }).catch(() => {});
+    }
+  });
+})();
