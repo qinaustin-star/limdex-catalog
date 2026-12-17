@@ -6,6 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from tools import package_stores as build
@@ -78,6 +79,19 @@ class StorePackages(unittest.TestCase):
                 build.standalone(text, 1)
         self.assertEqual(build.standalone("keep\n" + start + "omit\n" + end + "keep", 1),
                          "keep\nkeep")
+
+    def test_reviewer_source_is_identical_for_crlf_checkout(self):
+        files = build.reviewer_sources()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, data in files.items():
+                if not name.endswith(".png"):
+                    self.assertNotIn(b"\r", data, name)
+                    data = data.replace(b"\n", b"\r\n")
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(data)
+            with patch.object(build, "ROOT", root):
+                self.assertEqual(build.archive(build.reviewer_sources()), build.archive(files))
 
     def test_reviewer_source_recreates_each_archive_without_git(self):
         source = build.archive(build.reviewer_sources())

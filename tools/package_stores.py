@@ -138,7 +138,9 @@ def reviewer_sources():
     names = (*SHARED, "manifest.json", "content.js", "popup.js", "popup.css", "popup.html",
              *STORE_INPUTS, "tools/package_stores.py", "tools/release_files.py",
              "docs/attribution.md", "stores/BUILD.md")
-    return {name: (ROOT / name).read_bytes() for name in names}
+    # Match payload() when a Git checkout converts text to CRLF on Windows.
+    return {name: (ROOT / name).read_bytes() if name.endswith(".png") else
+            (ROOT / name).read_text(encoding="utf8").encode("utf8") for name in names}
 
 
 def package(from_source=False):

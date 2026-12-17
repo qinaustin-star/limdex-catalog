@@ -17,4 +17,4 @@ The builder generates the two manifests, removes the companion sections marked i
 
 Open Limdex Catalog, choose **Allow filtering** and reload any open catalog tabs. Choose **Not now** to keep filtering off. Choose **Turn off** in the popup and reload existing tabs to stop. This preserves saved settings. Neither package runs in private windows. Both packages filter only the Rolimon’s catalog. The main script needs the page’s item table and filter function. The isolated script validates messages before returning item IDs to the popup. The only API permission is `storage` for preferences. There is no extension background task, local server connection or native host.
 
-From the complete Git repository, run `python tools/package_stores.py` on a clean revision to build both extension ZIPs and the separate reviewer source ZIP with provenance and checksums.
+From the complete Git repository, run `python tools/package_stores.py` on a clean revision to build both extension ZIPs and the separate reviewer source ZIP with provenance and checksums. The reviewer ZIP uses LF line endings for text and preserves PNG files byte for byte.
