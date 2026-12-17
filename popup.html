@@ -42,14 +42,14 @@
         <button class="preset" data-value="tab" aria-pressed="false">Tab</button>
         <button class="preset" data-value="custom" aria-pressed="false">Custom</button>
       </div>
-      <input type="text" id="custom-divider" aria-label="Custom separator" placeholder="Separator" style="display:none">
+      <input type="text" id="custom-divider" aria-label="Custom separator" placeholder="Separator" maxlength="64" style="display:none">
 
     </div>
 
     <textarea id="output" aria-label="ID preview" readonly hidden></textarea>
 
-    <div class="actions">
-      <button id="btn-copy" disabled>Copy</button>
+    <div class="actions" id="export-actions" hidden>
+      <button id="btn-copy" aria-label="Copy IDs" disabled>Copy</button>
       <button id="btn-download" disabled>Download</button>
       <button id="btn-app-export" disabled title="Stage in Limdex Market" aria-label="Stage in Limdex Market">Stage</button>
     </div>
@@ -89,6 +89,7 @@
 
     <div class="actions">
       <button id="btn-close-settings">Back</button>
+      <button id="btn-reset-settings" title="Restore default thresholds and clear item exceptions">Reset</button>
       <button id="btn-save-settings">Save thresholds</button>
     </div>
 

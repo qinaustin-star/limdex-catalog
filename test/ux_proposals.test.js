@@ -60,6 +60,15 @@ function slice(src, startMarker, endMarker) {
 function loadPopup(opts) {
   const o = opts || {};
   const els = {};
+  const presets = ['newline', 'tab', 'custom'].map(value => {
+    const el = els[value] = makeEl(value);
+    el.dataset.value = value;
+    return el;
+  });
+  els['custom-divider'] = makeEl('custom-divider');
+  els['custom-divider'].maxLength = 64;
+  els['output'] = makeEl('output');
+  els['output'].select = () => {};
   els.palette = { sheet: { cssRules: [{ media: { mediaText: '(prefers-color-scheme: light)' } }] } };
   els['settings-view'] = makeEl('settings-view');
   els['settings-view'].style.display = 'none';  // matches real markup
@@ -116,7 +125,7 @@ function loadPopup(opts) {
   };
   const document = {
     getElementById: (id) => (els[id] = els[id] || makeEl(id)),
-    querySelectorAll: () => [],
+    querySelectorAll: selector => selector === '.preset' ? presets : [],
     addEventListener() {},
   };
   const sandbox = {
@@ -130,15 +139,15 @@ function loadPopup(opts) {
           ok: true, text: () => Promise.resolve(read('Values.txt')) });
       return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
     },
-    navigator: { clipboard: { writeText: () => Promise.resolve() } },
+    navigator: { clipboard: { writeText: o.writeText || (() => Promise.resolve()) } },
     confirm: o.confirm || (() => true),
-    setTimeout: () => 0, clearTimeout() {},
+    setTimeout: o.timer || (() => 0), clearTimeout() {},
     Blob: function () {}, URL: { createObjectURL: () => 'x', revokeObjectURL() {} },
     console,
   };
   vm.createContext(sandbox);
   vm.runInContext(read('popup.js'), sandbox, { filename: 'popup.js' });
-  return { els, chrome, storageData, nativeCalls, fetchCalls, deferred };
+  return { els, chrome, storageData, nativeCalls, fetchCalls, deferred, local: sandbox.localStorage };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -469,6 +478,138 @@ test('profile tab has no injected cache-help paragraph', () => {
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const BUNDLED_TIERS = read('Values.txt').split(/[,\r\n]+/)
   .map((s) => s.trim()).filter(Boolean).map(Number);
+
+test('empty and unrelated tabs hide the export controls, keeping settings available', async () => {
+  for (const options of [{ ids: [] }, { noReceiver: true }]) {
+    const { els } = loadPopup(options);
+    await flush();
+    for (const id of ['export-actions', 'output', 'preview-options']) assert.equal(els[id].hidden, true);
+    assert.equal(els['btn-copy'].disabled, true);
+    els['btn-settings'].click();
+    assert.equal(els['settings-view'].style.display, 'block');
+  }
+});
+
+test('successful copy gets a temporary checkmark and the correct ID count', async () => {
+  let restore;
+  let text;
+  const { els } = loadPopup({
+    ids: [193696583],
+    writeText: async value => { text = value; },
+    timer: fn => { restore = fn; },
+  });
+  await flush();
+  els['btn-copy'].click();
+  await flush();
+  assert.equal(text, '193696583');
+  assert.equal(els['btn-copy'].textContent, '✓');
+  assert.equal(els['status-text'].textContent, '1 ID copied.');
+  restore();
+  assert.equal(els['btn-copy'].textContent, 'Copy');
+  assert.equal(els['status-text'].textContent, '1 ID ready.');
+});
+
+test('denied clipboard access leaves Copy available without a success checkmark', async () => {
+  const { els } = loadPopup({ writeText: async () => { throw new Error('blocked'); } });
+  await flush();
+  els['btn-copy'].click();
+  await flush();
+  assert.equal(els['btn-copy'].textContent, 'Copy');
+  assert.match(els['status-text'].textContent, /Copy failed/);
+});
+
+test('changing separator invalidates a pending clipboard response', async () => {
+  let complete;
+  const { els } = loadPopup({ writeText: () => new Promise(resolve => { complete = resolve; }) });
+  await flush();
+  els['btn-copy'].click();
+  els.tab.click();
+  complete();
+  await flush();
+  assert.equal(els.output.value, '11\t22\t33');
+  assert.equal(els['btn-copy'].textContent, 'Copy');
+  assert.equal(els['status-text'].textContent, '3 IDs ready.');
+});
+
+test('separator preference remembers spaces independently of the active preset', async () => {
+  const { els, local } = loadPopup();
+  await flush();
+  els.custom.click();
+  els['custom-divider'].value = ' | ';
+  els['custom-divider'].listeners.input[0]();
+  const reopen = () => loadPopup({ localSeed: Object.fromEntries(local._map) }).els;
+  const first = reopen();
+  await flush();
+  assert.equal(first.output.value, '11 | 22 | 33');
+  assert.equal(first.custom.getAttribute('aria-pressed'), 'true');
+  els.tab.click();
+  const second = reopen();
+  await flush();
+  assert.equal(second.output.value, '11\t22\t33');
+  second.custom.click();
+  assert.equal(second.output.value, '11 | 22 | 33');
+  assert.deepEqual([...local._map.keys()], ['rcfPopupSeparator']);
+});
+
+test('bad saved separator settings fall back to one ID per line', async () => {
+  for (const value of ['{', '{"preset":"unknown"}', JSON.stringify({ preset: 'custom', custom: 'x'.repeat(65) })]) {
+    const { els } = loadPopup({ localSeed: { rcfPopupSeparator: value } });
+    await flush();
+    assert.equal(els.output.value, '11\n22\n33');
+  }
+});
+
+test('reset previews the bundled defaults and only Save writes them', async () => {
+  const previous = { tiers: [123], price_ranges: [], whitelist: ['42'], max_value_threshold: 456 };
+  const { els, storageData } = loadPopup({ storage: {
+    rcfDefaultTiersLoaded: true, rcfDropCfg: previous, rcfDropEnabled: true,
+  } });
+  els['btn-settings'].click();
+  await flush();
+  els['btn-reset-settings'].click();
+  await flush();
+  assert.equal(els['set-tiers'].value, BUNDLED_TIERS.join(', '));
+  assert.equal(els['set-whitelist'].value, '');
+  assert.equal(els['set-max-threshold'].value, '100000');
+  assert.equal(els['set-r2-tol'].value, '200');
+  assert.deepEqual(storageData.rcfDropCfg, previous);
+  els['btn-close-settings'].click();
+  els['btn-settings'].click();
+  await flush();
+  assert.equal(els['set-tiers'].value, '123');
+  els['btn-reset-settings'].click();
+  await flush();
+  els['btn-save-settings'].click();
+  await flush();
+  assert.deepEqual(plain(storageData.rcfDropCfg.tiers), BUNDLED_TIERS);
+  assert.equal(storageData.rcfDropCfg.price_ranges.length, 3);
+  assert.deepEqual(plain(storageData.rcfDropCfg.whitelist), []);
+  assert.equal(storageData.rcfDropEnabled, true);
+});
+
+test('a late or failed reset cannot overwrite newer edits', async () => {
+  let resolve;
+  const { els } = loadPopup({
+    storage: { rcfDefaultTiersLoaded: true },
+    fetchImpl: () => new Promise(done => { resolve = done; }),
+  });
+  els['btn-settings'].click();
+  await flush();
+  els['btn-reset-settings'].click();
+  assert.equal(els['btn-save-settings'].disabled, true);
+  els['set-tiers'].value = '450';
+  els['settings-view'].listeners.input[0]();
+  resolve({ ok: true, text: async () => '100,200' });
+  await flush();
+  assert.equal(els['set-tiers'].value, '450');
+  els['btn-reset-settings'].click();
+  resolve({ ok: false });
+  await flush();
+  assert.equal(els['set-tiers'].value, '450');
+  assert.equal(els['settings-status'].dataset.state, 'error');
+  assert.equal(els['btn-reset-settings'].disabled, false);
+  assert.equal(els['btn-save-settings'].disabled, false);
+});
 
 test('fresh popup seeds tiers from bundled Values.txt once', async () => {
   const { els, storageData, fetchCalls } = loadPopup();

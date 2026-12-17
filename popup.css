@@ -36,6 +36,13 @@ header .logo img { vertical-align: -6px; margin-right: 8px; }
   margin-bottom: 10px;
   color: var(--muted);
 }
+#main-view:has(#export-actions[hidden]) .status {
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  margin: 0;
+  text-align: center;
+}
 .status.ready { color: var(--sent); }
 .status.error, [data-state="error"] { color: var(--fail); }
 .status.loading { color: var(--accent); }
@@ -153,6 +160,7 @@ textarea {
 #btn-app-export:hover:not(:disabled), #btn-save-settings:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
 
 #settings-view .actions { margin-top: 12px; }
+#settings-view #btn-save-settings { flex: 2; }
 #settings-view textarea { min-height: 64px; }
 .divider-label { display: block; margin: 0 0 4px; font-weight: 600; }
 #settings-view > .divider-label:not(:first-child) { margin-top: 10px; }

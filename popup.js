@@ -5,6 +5,7 @@ const statusEl      = document.getElementById('status');
 const statusText    = document.getElementById('status-text');
 const outputEl      = document.getElementById('output');
 const previewOptions = document.getElementById('preview-options');
+const exportActions = document.getElementById('export-actions');
 const btnCopy       = document.getElementById('btn-copy');
 const btnDownload   = document.getElementById('btn-download');
 const customInput   = document.getElementById('custom-divider');
@@ -39,7 +40,10 @@ themePicker.addEventListener('change', () => {
 });
 
 // --- divider state ---
-let currentPreset = 'newline'; // active preset key
+let currentPreset = 'newline';
+const presets = document.querySelectorAll('.preset');
+let copyTimer;
+let copyRequest = 0;
 let rawIds = [];               // last fetched ID array, re-joined on divider change
 let exportRequest = 0;
 
@@ -51,33 +55,59 @@ function getDivider() {
 }
 
 function renderOutput() {
-  if (rawIds.length === 0) return;
+  if (!rawIds.length) return;
+  clearCopyFeedback();
   outputEl.value = rawIds.join(getDivider());
+  showReadyCount();
 }
 
-// --- preset buttons ---
-document.querySelectorAll('.preset').forEach(btn => {
+function selectPreset(value) {
+  currentPreset = value === 'custom' || value === 'tab' ? value : 'newline';
+  presets.forEach(btn => {
+    const active = btn.dataset.value === currentPreset;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  customInput.style.display = currentPreset === 'custom' ? 'block' : 'none';
+  renderOutput();
+}
+
+function rememberSeparator() {
+  try {
+    localStorage.setItem('rcfPopupSeparator', JSON.stringify({
+      preset: currentPreset, custom: customInput.value,
+    }));
+  } catch {} // The current popup still works if storage is unavailable.
+}
+
+let separator;
+try { separator = JSON.parse(localStorage.getItem('rcfPopupSeparator')); } catch {}
+if (typeof separator?.custom === 'string' && separator.custom.length <= customInput.maxLength) {
+  customInput.value = separator.custom;
+}
+selectPreset(separator?.preset);
+presets.forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.preset').forEach(b => {
-      b.classList.toggle('active', b === btn);
-      b.setAttribute('aria-pressed', String(b === btn));
-    });
-    currentPreset = btn.dataset.value;
-    customInput.style.display = currentPreset === 'custom' ? 'block' : 'none';
-    renderOutput();
+    selectPreset(btn.dataset.value);
+    rememberSeparator();
     if (currentPreset === 'custom') customInput.focus();
   });
 });
 
-// Re-render live as user types a custom divider
 customInput.addEventListener('input', () => {
-  if (currentPreset === 'custom') renderOutput();
+  if (currentPreset !== 'custom') return;
+  renderOutput();
+  rememberSeparator();
 });
 
 // --- status / results helpers ---
 function setStatus(type, text) {
   statusEl.className = 'status ' + type;
   statusText.textContent = text;
+}
+
+function showReadyCount() {
+  setStatus('ready', rawIds.length + (rawIds.length === 1 ? ' ID ready.' : ' IDs ready.'));
 }
 
 function setResults(ids, filters) {
@@ -89,15 +119,14 @@ function setResults(ids, filters) {
   if (!ids || ids.length === 0) {
     setStatus('', 'No matching items.');
     outputEl.value = '';
-    outputEl.hidden = previewOptions.hidden = true;
+    outputEl.hidden = previewOptions.hidden = exportActions.hidden = true;
     btnCopy.disabled = true;
     btnDownload.disabled = true;
     return;
   }
 
   renderOutput();
-  outputEl.hidden = previewOptions.hidden = false;
-  setStatus('ready', ids.length + ' ID' + (ids.length !== 1 ? 's' : '') + ' ready.');
+  outputEl.hidden = previewOptions.hidden = exportActions.hidden = false;
   btnCopy.disabled = false;
   btnDownload.disabled = false;
 }
@@ -105,13 +134,14 @@ function setResults(ids, filters) {
 // --- fetch from content script ---
 async function doExport() {
   const request = ++exportRequest;
+  clearCopyFeedback();
   setStatus('loading', 'Loading items...');
   rawIds = [];
   // @companion
   updateStage([], null);
   // @end-companion
   outputEl.value = '';
-  outputEl.hidden = previewOptions.hidden = true;
+  outputEl.hidden = previewOptions.hidden = exportActions.hidden = true;
   btnCopy.disabled = true;
   btnDownload.disabled = true;
 
@@ -199,18 +229,34 @@ btnAppExport.addEventListener('click', () => {
 
 // @end-companion
 // --- copy & download ---
+function clearCopyFeedback() {
+  copyRequest++;
+  clearTimeout(copyTimer);
+  btnCopy.textContent = 'Copy';
+}
+
 btnCopy.addEventListener('click', async () => {
   if (!outputEl.value) return;
+  clearCopyFeedback();
+  const request = copyRequest;
   let copied = false;
   try {
     await navigator.clipboard.writeText(outputEl.value);
     copied = true;
   } catch {
+    if (request !== copyRequest) return;
     outputEl.select();
     try { copied = document.execCommand('copy'); } catch {}
   }
+  if (request !== copyRequest) return;
   if (!copied) { setStatus('error', 'Copy failed. Select and copy the IDs.'); return; }
-  setStatus('ready', rawIds.length + (rawIds.length === 1 ? ' ID copied.' : ' IDs copied.'));
+  btnCopy.textContent = '✓';
+  const message = rawIds.length + (rawIds.length === 1 ? ' ID copied.' : ' IDs copied.');
+  setStatus('ready', message);
+  copyTimer = setTimeout(() => {
+    btnCopy.textContent = 'Copy';
+    if (statusText.textContent === message) showReadyCount();
+  }, 1500);
 });
 
 btnDownload.addEventListener('click', () => {
@@ -241,6 +287,19 @@ const DROP_DEFAULTS = {
 
 let dropCfgInitFailed = false;
 
+async function readDefaultTiers() {
+  const response = await fetch(extensionApi.runtime.getURL('Values.txt'));
+  if (!response.ok) throw new Error('Bundled tiers unavailable');
+  const tokens = (await response.text()).split(/[,\r\n]+/)
+    .map(s => s.trim()).filter(Boolean);
+  const tiers = tokens.map(Number);
+  if (!tiers.length || tiers.some((n, i) =>
+    !Number.isFinite(n) || n <= 0 || (i > 0 && n <= tiers[i - 1]))) {
+    throw new Error('Invalid bundled tiers');
+  }
+  return tiers;
+}
+
 async function initializeDropCfg() {
   const keys = ['rcfDropCfg', 'rcfDefaultTiersLoaded'];
   const saved = await extensionApi.storage.local.get(keys);
@@ -262,15 +321,7 @@ async function initializeDropCfg() {
     return;
   }
 
-  const response = await fetch(extensionApi.runtime.getURL('Values.txt'));
-  if (!response.ok) throw new Error('Bundled tiers unavailable');
-  const tokens = (await response.text()).split(/[,\r\n]+/)
-    .map(s => s.trim()).filter(Boolean);
-  const tiers = tokens.map(Number);
-  if (!tiers.length || tiers.some((n, i) =>
-    !Number.isFinite(n) || n <= 0 || (i > 0 && n <= tiers[i - 1]))) {
-    throw new Error('Invalid bundled tiers');
-  }
+  const tiers = await readDefaultTiers();
 
   // Recheck after reading the file so a concurrent settings save wins.
   const latest = await extensionApi.storage.local.get(keys);
@@ -304,16 +355,41 @@ function fillSettingsForm() {
   const visit = settingsVisit;
   loadDropCfg((cfg) => {
     if (visit !== settingsVisit || settingsDirty) return;
-    document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
-    for (let i = 0; i < 3; i++) {
-      const range = (cfg.price_ranges || [])[i];
-      for (const key of ['low', 'high', 'tol'])
-        document.getElementById('set-r' + i + '-' + key).value = String(range?.[key] ?? '');
-    }
-    document.getElementById('set-max-threshold').value = cfg.max_value_threshold;
-    document.getElementById('set-whitelist').value = (cfg.whitelist || []).join(', ');
+    writeSettingsFields(cfg);
   });
 }
+
+function writeSettingsFields(cfg) {
+  document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
+  for (let i = 0; i < 3; i++) {
+    const range = (cfg.price_ranges || [])[i];
+    for (const key of ['low', 'high', 'tol'])
+      document.getElementById('set-r' + i + '-' + key).value = String(range?.[key] ?? '');
+  }
+  document.getElementById('set-max-threshold').value = cfg.max_value_threshold;
+  document.getElementById('set-whitelist').value = (cfg.whitelist || []).join(', ');
+}
+
+// Reset edits only the draft. Save is the sole action that changes active filters.
+const resetSettings = document.getElementById('btn-reset-settings');
+const saveSettings = document.getElementById('btn-save-settings');
+resetSettings.addEventListener('click', async () => {
+  if (settingsSaving || resetSettings.disabled) return;
+  const visit = settingsVisit;
+  resetSettings.disabled = saveSettings.disabled = true;
+  try {
+    const tiers = await readDefaultTiers();
+    if (visit !== settingsVisit) return;
+    clearSettingsFeedback();
+    writeSettingsFields({ ...DROP_DEFAULTS, tiers });
+    settingsDirty = true;
+    settingsStatus.textContent = 'Defaults loaded. Save to apply.';
+  } catch {
+    if (visit === settingsVisit) settingsError('Could not load defaults.');
+  } finally {
+    resetSettings.disabled = saveSettings.disabled = false;
+  }
+});
 
 function settingsError(message, field) {
   settingsStatus.textContent = message;
@@ -326,7 +402,8 @@ function settingsError(message, field) {
 }
 
 async function saveSettingsForm() {
-  if (settingsSaving) return;
+  if (saveSettings.disabled) return;
+  settingsVisit++;
   const tiersField = document.getElementById('set-tiers');
   const tiers = tiersField.value.split(/[,\r\n]+/).map(s => s.trim()).filter(Boolean).map(Number);
   if (tiers.some((value, i) => !Number.isFinite(value) || value <= 0 || (i > 0 && value <= tiers[i - 1]))) {
@@ -351,8 +428,7 @@ async function saveSettingsForm() {
   }
   const whitelist = document.getElementById('set-whitelist').value.split(',').map(s => s.trim()).filter(Boolean);
   settingsSaving = true;
-  const save = document.getElementById('btn-save-settings');
-  save.disabled = true;
+  resetSettings.disabled = saveSettings.disabled = true;
   settingsStatus.textContent = 'Saving…';
   settingsStatus.dataset.state = '';
   settingsDirty = false;
@@ -368,7 +444,7 @@ async function saveSettingsForm() {
     settingsDirty = true;
     settingsError('Could not save thresholds. Try again.');
   } finally {
-    settingsSaving = save.disabled = false;
+    settingsSaving = resetSettings.disabled = saveSettings.disabled = false;
   }
 }
 
@@ -402,6 +478,7 @@ function openSettings() {
 
 // Leaving the form must never silently discard typed values.
 settingsView.addEventListener('input', () => {
+  settingsVisit++;
   settingsDirty = true;
   clearSettingsFeedback();
 });
@@ -422,7 +499,7 @@ function leaveSettings() {
 
 document.getElementById('btn-close-settings').addEventListener('click', leaveSettings);
 
-document.getElementById('btn-save-settings').addEventListener('click', saveSettingsForm);
+saveSettings.addEventListener('click', saveSettingsForm);
 
 const dropCfgReady = initializeDropCfg().catch(() => {
   dropCfgInitFailed = true;
