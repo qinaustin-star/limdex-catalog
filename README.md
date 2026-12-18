@@ -16,6 +16,10 @@ In **Configs**, enter a new name and press Enter or choose **Add**. Use **Save**
 
 For ages 13 and up. If you’re 13–17, a parent or guardian must review and accept the [terms](https://limdex.app/docs-terms.html) with you. See [privacy and removal](SECURITY.md#chrome-web-store-and-firefox-add-ons-builds). The following build and install steps cover the **separate Chrome companion ZIP**.
 
+## Drop Detection exclusions
+
+Open the catalog and choose the gear in the popup. Search **Exclusions** by name, acronym or ID, choose an item and press **Save**. Choose a selected item again to remove its exemption. Exemptions keep items eligible for other filters. Drop Detection uses 41 fixed value tiers through 100,000, including tiers with no current listings.
+
 ## Verify the source and ZIP
 
 Build Catalog from source to inspect the extension before loading it in Chrome. With repository access, check the owner and project against `qinaustin-star/limdex-catalog`. Start in an empty folder and save the commit ID.

@@ -66,7 +66,7 @@ function setupDropToggle(button) {
     if (ids === null) {
       const warn = dropPending && requestedByUser;
       stop(true);
-      if (warn) alert('Set your value tiers in the extension popup settings (gear) first.');
+      if (warn) alert('Invalid Drop Detection settings. Reset and save them in the popup.');
     } else {
       if (!Array.isArray(ids) || ids.length > 50000 ||
           !ids.every(id => Number.isSafeInteger(id) && id > 0)) return;

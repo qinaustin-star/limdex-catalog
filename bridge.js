@@ -13,7 +13,8 @@
   }
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || message?.type !== 'RCF_EXPORT_REQUEST') return false;
+    if (sender.id !== chrome.runtime.id || !['RCF_EXPORT_REQUEST', 'RCF_CHOICES_REQUEST'].includes(message?.type)) return false;
+    const choicesOnly = message.type === 'RCF_CHOICES_REQUEST';
     function finish(reply) {
       clearTimeout(timer);
       window.removeEventListener('message', receive);
@@ -21,7 +22,19 @@
     }
     function receive(event) {
       if (event.origin !== origin || event.source !== window ||
-          event.data?.type !== 'RCF_EXPORT_RESPONSE') return;
+          event.data?.type !== (choicesOnly ? 'RCF_CHOICES_RESPONSE' : 'RCF_EXPORT_RESPONSE')) return;
+      if (choicesOnly) {
+        const rows = event.data.choices;
+        if (!Array.isArray(rows) || rows.length > 10000) return finish({ error: 'invalid' });
+        const choices = [];
+        for (const row of rows) {
+          if (!Array.isArray(row) || row.length !== 3 || !validId(row[0]) ||
+              typeof row[1] !== 'string' || !row[1] || row[1].length > 160 ||
+              typeof row[2] !== 'string' || row[2].length > 32) return finish({ error: 'invalid' });
+          choices.push([String(row[0]), row[1], row[2]]);
+        }
+        return finish({ choices });
+      }
       const { ids, error } = event.data;
       if (error === 'loading') return finish({ error: 'loading' });
       if (!Array.isArray(ids) || ids.length > 50000) return finish({ error: 'invalid' });
@@ -40,7 +53,7 @@
     }
     const timer = setTimeout(() => finish({ error: 'timeout' }), 5000);
     window.addEventListener('message', receive);
-    window.postMessage({ type: 'RCF_EXPORT_REQUEST' }, origin);
+    window.postMessage({ type: message.type }, origin);
     return true;
   });
 

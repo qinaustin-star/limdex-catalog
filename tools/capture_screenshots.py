@@ -35,7 +35,7 @@ def extension():
         p=browser.new_page(viewport={'width':680,'height':750},color_scheme='dark')
         errors=[]
         p.on('pageerror',lambda exc:errors.append(str(exc)))
-        p.add_init_script("""(()=>{const data={rcfDefaultTiersLoaded:true,rcfDropCfg:{max_value_threshold:100000,price_ranges:[{low:0,high:5000,tol:50},{low:5001,high:20000,tol:100},{low:20001,high:100000,tol:200}],tiers:[1000,2500,5000,10000,25000,50000,100000],whitelist:[]}};window.chrome={runtime:{lastError:null,getURL:p=>'http://extension.test/'+p,sendNativeMessage:(_host,_data,cb)=>cb({ok:true,count:5})},tabs:{query:async()=>[{id:1,url:'https://www.rolimons.com/catalog'}],sendMessage:async()=>({ids:[101,202,303,404,505],filters:null})},storage:{local:{get:(_keys,cb)=>{if(cb)cb({...data});return Promise.resolve({...data})},set:async obj=>Object.assign(data,obj)}}};})();""")
+        p.add_init_script("""(()=>{const data={rcfDefaultTiersLoaded:true,rcfDropCfg:{max_value_threshold:100000,price_ranges:[{low:0,high:5000,tol:50},{low:5001,high:20000,tol:100},{low:20001,high:100000,tol:200}],whitelist:['101','202']}};window.chrome={runtime:{lastError:null,getURL:p=>'http://extension.test/'+p,sendNativeMessage:(_host,_data,cb)=>cb({ok:true,count:5})},tabs:{query:async()=>[{id:1,url:'https://www.rolimons.com/catalog'}],sendMessage:async(_,msg)=>msg.type==='RCF_CHOICES_REQUEST'?{choices:[['101','Midnight Crown','MC'],['202','Frost Antlers','FA']]}:({ids:[101,202,303,404,505],filters:null})},storage:{local:{get:(_keys,cb)=>{if(cb)cb({...data});return Promise.resolve({...data})},set:async obj=>Object.assign(data,obj)}}};})();""")
         def serve(route):
             url=urlsplit(route.request.url)
             if url.hostname!='extension.test':return route.abort()
@@ -52,9 +52,8 @@ def extension():
         p.locator('#custom-divider').blur()
         save(p,'comma-list.png',clip={'x':0,'y':0,'width':320,'height':round(p.locator('body').bounding_box()['height'])})
         p.get_by_role('button',name='Drop Detection settings',exact=True).click()
-        p.locator('#set-tiers').wait_for(state='visible')
-        p.wait_for_function("document.querySelector('#set-tiers').value.length>0")
-        p.locator('#set-tiers').blur()
+        p.get_by_role('button',name='Remove Midnight Crown · 101').wait_for()
+        p.locator('#set-r0-low').blur()
         save(p,'drop-settings.png',clip={'x':0,'y':0,'width':320,'height':round(p.locator('body').bounding_box()['height'])})
         # Only the host layout is stubbed. Render the real content script's panel.
         p.route("http://extension.test/catalog", lambda r: r.fulfill(

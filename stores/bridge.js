@@ -23,7 +23,8 @@
   }
 
   function exportIds(message, sender, respond) {
-    if (!ready || sender.id !== chrome.runtime.id || message?.type !== 'RCF_EXPORT_REQUEST') return false;
+    if (!ready || sender.id !== chrome.runtime.id || !['RCF_EXPORT_REQUEST', 'RCF_CHOICES_REQUEST'].includes(message?.type)) return false;
+    const choicesOnly = message.type === 'RCF_CHOICES_REQUEST';
     function finish(reply) {
       clearTimeout(timer);
       pending.delete(finish);
@@ -32,7 +33,19 @@
     }
     function receive(event) {
       if (!ready || event.origin !== origin || event.source !== window ||
-          event.data?.type !== 'RCF_EXPORT_RESPONSE') return;
+          event.data?.type !== (choicesOnly ? 'RCF_CHOICES_RESPONSE' : 'RCF_EXPORT_RESPONSE')) return;
+      if (choicesOnly) {
+        const rows = event.data.choices;
+        if (!Array.isArray(rows) || rows.length > 10000) return finish({ error: 'invalid' });
+        const choices = [];
+        for (const row of rows) {
+          if (!Array.isArray(row) || row.length !== 3 || !validId(row[0]) ||
+              typeof row[1] !== 'string' || !row[1] || row[1].length > 160 ||
+              typeof row[2] !== 'string' || row[2].length > 32) return finish({ error: 'invalid' });
+          choices.push([String(row[0]), row[1], row[2]]);
+        }
+        return finish({ choices });
+      }
       const { ids, error } = event.data;
       if (error === 'loading') return finish({ error: 'loading' });
       if (!Array.isArray(ids) || ids.length > maxItems) return finish({ error: 'invalid' });
@@ -48,30 +61,36 @@
     const timer = setTimeout(() => finish({ error: 'timeout' }), 5000);
     pending.add(finish);
     window.addEventListener('message', receive);
-    window.postMessage({ type: 'RCF_EXPORT_REQUEST' }, origin);
+    window.postMessage({ type: message.type }, origin);
     return true;
   }
 
+  const DEFAULT_TIERS = Object.freeze([
+    3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000,
+    10000, 11000, 12000, 13000, 14000, 15000, 16000, 18000, 20000,
+    22000, 24000, 26000, 28000, 30000, 32000, 35000, 38000, 40000,
+    42000, 45000, 48000, 50000, 55000, 60000, 65000, 70000, 75000,
+    80000, 85000, 90000, 95000, 100000,
+  ]);
+
   function settings(value) {
-    const { tiers, max_value_threshold: max = 100000, whitelist = [], price_ranges: bands = [
+    const { max_value_threshold: max = 100000, whitelist = [], price_ranges: bands = [
       { low: 0, high: 5000, tol: 50 },
       { low: 5001, high: 20000, tol: 100 },
       { low: 20001, high: 100000, tol: 200 },
     ] } = value || {};
-    if (!Array.isArray(tiers) || !tiers.length || !tiers.every((n, i) =>
-      Number.isFinite(n) && n > 0 && (!i || n > tiers[i - 1]))) return null;
     if (!Number.isFinite(max) || max <= 0 || !Array.isArray(whitelist) ||
         !Array.isArray(bands) || bands.length > 3 || !bands.every(b => b &&
           [b.low, b.high, b.tol].every(n => Number.isFinite(n) && n >= 0) && b.low <= b.high)) {
       return null;
     }
-    return { tiers, max, bands, exceptions: new Set(whitelist.filter(validId).map(Number)) };
+    return { max, bands, exceptions: new Set(whitelist.filter(validId).map(Number)) };
   }
 
   function isDrop([id, value, price, rap, projected]) {
     if (value > config.max || config.exceptions.has(id)) return false;
     // Largest configured tier strictly below the item's value.
-    const tiers = config.tiers;
+    const tiers = DEFAULT_TIERS;
     let lo = 0, hi = tiers.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
@@ -93,7 +112,7 @@
   function showResults() {
     if (!ready || !catalog ||
         document.getElementById('drop-detection-toggle')?.getAttribute('aria-pressed') !== 'true') return;
-    // The page sees only the IDs to hide, or a null result if tiers are unavailable.
+    // The page sees only the IDs to hide, or a null result if settings are invalid.
     if (!result) result = { type: 'RCF_DROP_RESULT', ids: config ? catalog.filter(isDrop).map(row => row[0]) : null };
     window.postMessage(result, origin);
   }

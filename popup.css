@@ -161,12 +161,39 @@ textarea {
 
 #settings-view .actions { margin-top: 12px; }
 #settings-view #btn-save-settings { flex: 2; }
-#settings-view textarea { min-height: 64px; }
+#exception-list {
+  max-height: 114px;
+  overflow-y: auto;
+  margin-top: 5px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+#exception-list button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  text-align: start;
+  border: 0;
+  border-radius: 0;
+  padding: 6px 9px;
+  min-height: 36px;
+  font-weight: 500;
+}
+#exception-list button + button { border-top: 1px solid var(--border); }
+#exception-list button:hover { background: var(--selected); }
+#exception-list button:focus-visible { outline-offset: -2px; }
+#exception-list span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#exception-list button::after { content: "+"; margin-left: auto; font-size: 16px; color: var(--accent); }
+#exception-list button.selected::after { content: "×"; color: var(--muted); }
+#exception-list button.selected:hover::after { color: var(--fail); }
+#exception-status { color: var(--muted); }
+#retry-choices { width: 100%; margin-top: 6px; }
 .divider-label { display: block; margin: 0 0 4px; font-weight: 600; }
 #settings-view > .divider-label:not(:first-child) { margin-top: 10px; }
 
 .ranges {
-  margin-top: 10px;
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 6px;

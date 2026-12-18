@@ -56,9 +56,6 @@
   </div>
 
   <div class="body" id="settings-view" style="display:none">
-    <label class="divider-label" for="set-tiers">Previous value tiers</label>
-    <textarea id="set-tiers" rows="3"></textarea>
-
     <div class="ranges">
       <span class="divider-label" id="ranges-label">Tolerance ranges</span>
       <div class="range-head" aria-hidden="true">
@@ -84,13 +81,16 @@
     <label class="divider-label" for="set-max-threshold">Maximum item value</label>
     <input type="number" id="set-max-threshold">
 
-    <label class="divider-label" for="set-whitelist">Item IDs to keep</label>
-    <input type="text" id="set-whitelist">
+    <label class="divider-label" for="exception-search">Exclusions</label>
+    <input type="search" id="exception-search" placeholder="Search by name, acronym or ID" autocomplete="off" maxlength="160" aria-controls="exception-list">
+    <div id="exception-list" role="group" aria-label="Drop detection exclusions" hidden></div>
+    <span class="hint" id="exception-status" role="status"></span>
+    <button type="button" id="retry-choices" hidden>Retry catalog</button>
 
     <div class="actions">
       <button id="btn-close-settings">Back</button>
       <button id="btn-reset-settings" title="Restore default thresholds and clear item exceptions">Reset</button>
-      <button id="btn-save-settings">Save thresholds</button>
+      <button id="btn-save-settings">Save</button>
     </div>
 
     <span class="hint" id="settings-status" role="status" aria-live="polite"></span>

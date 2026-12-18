@@ -26,6 +26,7 @@ function makeEl(id) {
     setAttribute: (k, v) => { el._attrs[k] = String(v); },
     getAttribute: (k) => el._attrs[k],
     addEventListener: (t, fn) => { (el.listeners[t] = el.listeners[t] || []).push(fn); },
+    replaceChildren() { el.children = []; },
     appendChild: (c) => { el.children.push(c); return c; },
     insertBefore: (c) => { el.children.push(c); return c; },
     focus: () => { el._focused = true; },
@@ -98,7 +99,8 @@ function loadPopup(opts) {
         if (cb) cb(tabs);
         return Promise.resolve(tabs);
       },
-      sendMessage: async () => {
+      sendMessage: async (_, message) => {
+        if (message.type === 'RCF_CHOICES_REQUEST') return { choices: o.choices || [] };
         if (o.deferSendMessage) return new Promise(resolve => { deferred.sendMsgCb = resolve; });
         if (o.noReceiver) throw new Error('No receiver');
         return { ids: o.ids || [11, 22, 33], filters: null };
@@ -123,6 +125,7 @@ function loadPopup(opts) {
     },
   };
   const document = {
+    createElement: () => makeEl(),
     getElementById: (id) => (els[id] = els[id] || makeEl(id)),
     querySelectorAll: selector => selector === '.preset' ? presets : [],
     addEventListener() {},
@@ -191,22 +194,33 @@ test('native transport failure keeps preview and gives conditional recovery copy
   assert.strictEqual(els['btn-download'].disabled, false);
 });
 
-test('tiers field accepts comma- and newline-separated values', async () => {
-  const { els, storageData } = loadPopup({
-    storage: { rcfDropCfg: { tiers: [100, 500], price_ranges: [], whitelist: [], max_value_threshold: 100000 } },
+test('exclusions use local name, acronym and ID search and save only selected IDs', async () => {
+  const { els, storageData, fetchCalls } = loadPopup({
+    storage: { rcfDropCfg: { tiers: [100, 500], whitelist: [11] } },
+    choices: [['11', 'Ice Crown', 'IC'], ['22', 'Blue Hat', 'BH']],
   });
-  await flush();
-  els['settings-view'].style.display = 'none';
   els['btn-settings'].click();
   await flush();
-  assert.strictEqual(els['set-tiers'].value, '100, 500');
-  els['set-tiers'].value = '100,\n500, 1000';
-  (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
-  assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500,1000');
+  const list = els['exception-list'];
+  const search = els['exception-search'];
+  assert.equal(list.children[0].getAttribute('aria-label'), 'Remove Ice Crown · 11');
+  for (const term of ['blue', 'bh', '22']) {
+    search.value = term;
+    search.listeners.input[0]();
+    assert.equal(list.children.length, 1);
+    assert.equal(list.children[0].getAttribute('aria-label'), 'Exclude Blue Hat · 22');
+  }
+  list.children[0].click();
+  assert.equal(search.value, '');
+  assert.equal(list.children.length, 2);
+  list.children[0].click();
+  assert.deepEqual(storageData.rcfDropCfg.whitelist, [11]);
+  els['btn-save-settings'].click();
   await flush();
-  els['set-tiers'].value = '100\r\n500\n1000';
-  (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
-  assert.strictEqual(storageData.rcfDropCfg.tiers.join(','), '100,500,1000');
+  assert.deepEqual(plain(storageData.rcfDropCfg.whitelist), ['22']);
+  assert.deepEqual(plain(storageData.rcfDropCfg.tiers), [100, 500]); // retained but ignored
+  assert.equal(JSON.stringify(storageData).includes('Blue Hat'), false);
+  assert.deepEqual(fetchCalls, []);
 });
 
 test('popup has no drop-enabled toggle and never mutates rcfDropEnabled', async () => {
@@ -226,8 +240,8 @@ test('popup.html carries the approved labels and grouping without helper copy', 
   for (const s of [
     'aria-label="ID preview"',
     'Stage in Limdex Market',
-    '<textarea id="set-tiers" rows="3"',
-    'Save thresholds',
+    'id="exception-search"',
+    '>Save</button>',
     '>Back</button>',
     'title="Stage in Limdex Market for Adurite Deals (18+)"',
     'aria-label="Stage in Limdex Market for Adurite Deals (18+)"',
@@ -236,7 +250,7 @@ test('popup.html carries the approved labels and grouping without helper copy', 
   ]) assert.ok(html.includes(s), 'popup.html contains: ' + s);
   assert.ok(!html.includes('>App Export<'), 'old App Export label gone');
   assert.ok(!html.includes('count-badge'), 'duplicate preview count removed');
-  assert.ok(!html.includes('id="set-tiers" aria-describedby="hint-tiers" placeholder'), 'old single-line input gone');
+  assert.ok(!html.includes('id="set-tiers"') && !html.includes('id="set-whitelist"'));
   assert.ok(!html.includes('drop-enabled-hint'), 'dynamic On/Off hint span removed');
   assert.ok(!html.includes('drop-enable-row'), 'checkbox row removed');
   assert.ok(!html.includes('preview-hint'), 'preview helper removed');
@@ -261,7 +275,7 @@ test('popup.css declares dark scheme, reduced motion and scoped field fixes', ()
     assert.equal(manifest.icons[size], 'icon' + size + '.png');
   }
   assert.ok(/prefers-reduced-motion:\s*reduce[\s\S]*\.status\.loading \.dot\s*\{\s*animation:\s*none/.test(css));
-  assert.ok(css.includes('#settings-view textarea'));
+  assert.ok(css.includes('#exception-list button:focus-visible'));
   assert.ok(/\.range-row input\s*\{[^}]*min-width:\s*0/.test(css));
   assert.ok(/\.range-head span\s*\{[^}]*min-width:\s*0/.test(css));
   assert.ok(/#settings-view \.actions\s*\{[^}]*margin-top:\s*12px/.test(css),
@@ -315,8 +329,8 @@ test('ignore corrupt site thresholds instead of breaking filtering', () => {
     rcf_drop_cfg: JSON.stringify({ tiers: [300], price_ranges: [null] }),
   });
   dropBtn.click();
-  assert.strictEqual(alerts.length, 1);
-  assert.strictEqual(dropBtn.getAttribute('aria-pressed'), 'false');
+  assert.strictEqual(alerts.length, 0);
+  assert.strictEqual(dropBtn.getAttribute('aria-pressed'), 'true');
 });
 
 test('native reset links clear stored demand without clearing another active filter', () => {
@@ -407,15 +421,14 @@ test('drop toggle click flips to On and announces state', () => {
   assert.ok(posted.some((m) => m.type === 'RCF_DROP_STATE' && m.enabled === true));
 });
 
-test('drop toggle refuses to enable without saved tiers', () => {
+test('drop toggle works without saved tiers', () => {
   const { dropBtn, alerts, posted } = loadContentDropSlice({
     rcf_drop_enabled: 'false', rcf_drop_cfg: JSON.stringify({ tiers: [] }),
   });
   dropBtn.click();
-  assert.strictEqual(alerts[0], 'Set your value tiers in the extension popup settings (gear) first.');
-  assert.strictEqual(dropBtn.textContent, 'Drop Detection');
-  assert.strictEqual(dropBtn._attrs['aria-pressed'], 'false');
-  assert.ok(!posted.some((m) => m.enabled === true));
+  assert.equal(alerts.length, 0);
+  assert.equal(dropBtn._attrs['aria-pressed'], 'true');
+  assert.ok(posted.some(m => m.enabled === true));
 });
 
 test('bridge-driven drop state update flips presentation', () => {
@@ -649,20 +662,20 @@ test('reset previews the built-in defaults and only Save writes them', async () 
   await flush();
   els['btn-reset-settings'].click();
   await flush();
-  assert.equal(els['set-tiers'].value, DEFAULT_TIERS.join(', '));
-  assert.equal(els['set-whitelist'].value, '');
+  assert.equal(els['exception-list'].hidden, true);
+  assert.equal(els['exception-list'].children.length, 0);
   assert.equal(els['set-max-threshold'].value, '100000');
   assert.equal(els['set-r2-tol'].value, '200');
   assert.deepEqual(storageData.rcfDropCfg, previous);
   els['btn-close-settings'].click();
   els['btn-settings'].click();
   await flush();
-  assert.equal(els['set-tiers'].value, '123');
+  assert.equal(els['exception-list'].children.length, 1);
   els['btn-reset-settings'].click();
   await flush();
   els['btn-save-settings'].click();
   await flush();
-  assert.deepEqual(plain(storageData.rcfDropCfg.tiers), DEFAULT_TIERS);
+  assert.deepEqual(plain(storageData.rcfDropCfg.tiers), [123]);
   assert.equal(storageData.rcfDropCfg.price_ranges.length, 3);
   assert.deepEqual(plain(storageData.rcfDropCfg.whitelist), []);
   assert.equal(storageData.rcfDropEnabled, true);
@@ -674,11 +687,11 @@ test('reset immediately restores defaults without fetching or losing subsequent 
   });
   els['btn-settings'].click();
   els['btn-reset-settings'].click();
-  assert.equal(els['set-tiers'].value, DEFAULT_TIERS.join(', '));
-  els['set-tiers'].value = '450';
+  assert.equal(els['exception-list'].hidden, true);
+  els['set-max-threshold'].value = '450';
   els['settings-view'].listeners.input[0]();
   await flush();
-  assert.equal(els['set-tiers'].value, '450');
+  assert.equal(els['set-max-threshold'].value, '450');
   assert.equal(els['btn-save-settings'].disabled, false);
   assert.deepEqual(fetchCalls, []);
 });
@@ -706,7 +719,7 @@ test('fresh popup seeds built-in tiers without a fetch', async () => {
   els['settings-view'].style.display = 'none';
   els['btn-settings'].click();
   await flush();
-  assert.strictEqual(els['set-tiers'].value, DEFAULT_TIERS.join(', '));
+  assert.equal(els['exception-list'].hidden, true);
 });
 
 test('empty tiers with custom fields seeds only tiers', async () => {
@@ -738,21 +751,21 @@ test('marker with empty tiers stays empty and never fetches', async () => {
   assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), []);
 });
 
-test('user save of cleared list marks flag so bundle never reseeds', async () => {
-  const { els, storageData } = loadPopup();
-  await flush();
-  assert.ok(storageData.rcfDropCfg.tiers.length > 0);
-  els['settings-view'].style.display = 'none';
-  els['btn-settings'].click();
-  await flush();
-  els['set-tiers'].value = '';
-  (els['btn-save-settings'].listeners.click || []).forEach((f) => f({ target: els['btn-save-settings'] }));
-  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), []);
-  assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
-  const reload = loadPopup({ storage: storageData });
-  await flush();
-  assert.strictEqual(reload.fetchCalls.length, 0);
-  assert.deepStrictEqual(plain(reload.storageData.rcfDropCfg.tiers), []);
+test('companion ignores custom tiers and exempts numeric IDs', () => {
+  const source = read('content.js');
+  for (const tiers of [[], [24000, 25000, 26000]]) {
+    const state = vm.runInNewContext(slice(source, 'const DROP_CFG_KEY', '// Reads all extended custom inputs') +
+      '\n({config:loadDropCfg(),check:isDropCandidate})', {
+        localStorage: makeLocalStorage({rcf_drop_cfg:JSON.stringify({tiers, whitelist:[99]})}),
+      });
+    assert.deepEqual(plain(state.config.tiers), DEFAULT_TIERS);
+    const item = { 16: 26000, 5: 24500, 8: 24500, 25: 91 };
+    assert.equal(state.check(item, state.config), false);
+    item[5] = item[8] = 23000;
+    assert.equal(state.check(item, state.config), true);
+    item[25] = 99;
+    assert.equal(state.check(item, state.config), false);
+  }
 });
 
 test('legacy popup localStorage config migrates before seed', async () => {
@@ -835,7 +848,7 @@ test('late export reply populates preview without revealing the hidden export vi
   assert.strictEqual(els['main-view'].style.display, 'block');
 });
 
-test('discard-cancel keeps settings open and preserves entered tiers', async () => {
+test('discard-cancel keeps settings open and preserves entered threshold', async () => {
   const { els } = loadPopup({
     confirm: (() => { const q = [false, true]; return () => q.length ? q.shift() : true; })(),
   });
@@ -843,11 +856,11 @@ test('discard-cancel keeps settings open and preserves entered tiers', async () 
   els['settings-view'].style.display = 'none';
   els['btn-settings'].click();
   await flush();
-  els['set-tiers'].value = '999';
-  (els['settings-view'].listeners.input || []).forEach((f) => f({ target: els['set-tiers'] }));
+  els['set-max-threshold'].value = '999';
+  (els['settings-view'].listeners.input || []).forEach((f) => f({ target: els['set-max-threshold'] }));
   els['btn-close-settings'].click();
   assert.strictEqual(els['settings-view'].style.display, 'block');
-  assert.strictEqual(els['set-tiers'].value, '999');
+  assert.strictEqual(els['set-max-threshold'].value, '999');
   els['btn-close-settings'].click();
   assert.strictEqual(els['main-view'].style.display, 'block');
 });
@@ -862,10 +875,10 @@ test('invalid thresholds and failed writes never get a saved receipt', async () 
   await flush();
   els['btn-settings'].click();
   await flush();
-  els['set-tiers'].value = '100, invalid, 500';
+  els['set-max-threshold'].value = '-1';
   els['btn-save-settings'].click();
-  assert.match(els['settings-status'].textContent, /ascending order/);
-  els['set-tiers'].value = '100, 1000';
+  assert.match(els['settings-status'].textContent, /positive threshold/);
+  els['set-max-threshold'].value = '10000';
   els['btn-save-settings'].click();
   await flush();
   assert.match(els['settings-status'].textContent, /Could not save/);
@@ -978,4 +991,30 @@ test('a failed presence signal waits for the next tick and sends only a fixed lo
       referrerPolicy: 'no-referrer', signal: 3000,
     });
   }
+});
+
+test('all three execution contexts use exactly the same 41 fixed tiers', () => {
+  for (const file of ['popup.js', 'content.js', 'stores/bridge.js']) {
+    const tiers = read(file).match(/const DEFAULT_TIERS = Object.freeze\((\[[^\]]*\])\);/)[1];
+    assert.deepEqual(plain(vm.runInNewContext(tiers)), DEFAULT_TIERS);
+  }
+});
+
+test('retry a loading catalog while preserving the search and unsaved exceptions', async () => {
+  const choices = [];
+  const { els } = loadPopup({ choices, storage: { rcfDropCfg: { whitelist: ['99'] } } });
+  els['btn-settings'].click();
+  await flush();
+  const search = els['exception-search'];
+  search.value = 'crown';
+  search.listeners.input[0]();
+  assert.equal(els['retry-choices'].hidden, false);
+  choices.push(['123','Ice Crown','IC']);
+  els['retry-choices'].click();
+  await flush();
+  assert.equal(els['retry-choices'].hidden, true);
+  assert.equal(search.value, 'crown');
+  assert.equal(els['exception-list'].children[0].title, 'Ice Crown · 123');
+  els['exception-list'].children[0].click();
+  assert.equal(els['exception-list'].children.length, 2);
 });

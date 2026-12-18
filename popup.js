@@ -171,7 +171,7 @@ async function doExport() {
   try {
     response = await extensionApi.tabs.sendMessage(tab.id, { type: 'RCF_EXPORT_REQUEST' });
   } catch {
-    if (request === exportRequest) setStatus('', 'Open or reload Rolimon’s Catalog.');
+    if (request === exportRequest) setStatus('', 'Open Rolimon’s Catalog and retry.');
     return;
   }
   if (request !== exportRequest) return;
@@ -282,7 +282,6 @@ const DROP_DEFAULTS = {
     { low: 20001, high: 100000, tol: 200 },
   ],
   whitelist: [],
-  tiers: [],
 };
 
 let dropCfgInitFailed = false;
@@ -339,23 +338,118 @@ async function loadDropCfg(cb) {
 
 const settingsStatus  = document.getElementById('settings-status');
 
+const search = document.getElementById('exception-search');
+const exceptions = document.getElementById('exception-list');
+const exceptionStatus = document.getElementById('exception-status');
+let excluded = new Set();
+let choices = new Map();
+let choicesRequest = 0;
+let choicesLoading = false;
+const retryChoices = document.getElementById('retry-choices');
+retryChoices.addEventListener('click', () => {
+  search.focus();
+  readChoices();
+});
+let savedCfg;
+let refreshOnBack = false;
+
+async function readChoices() {
+  const request = ++choicesRequest;
+  choices = new Map();
+  choicesLoading = true;
+  renderExceptions();
+  let rows;
+  try {
+    const [tab] = await extensionApi.tabs.query({ active: true, currentWindow: true });
+    if (tab) rows = (await extensionApi.tabs.sendMessage(tab.id, { type: 'RCF_CHOICES_REQUEST' }))?.choices;
+  } catch {} // The active tab may not be an initialized catalog.
+  if (request !== choicesRequest) return;
+  choicesLoading = false;
+  for (const [id, name, acronym] of rows || []) {
+    choices.set(id, { name, terms: (name + ' ' + acronym + ' ' + id).toLowerCase() });
+  }
+  renderExceptions();
+}
+
+function renderExceptions() {
+  const query = search.value.trim().toLowerCase();
+  const ids = [...excluded].filter(id => !query || (choices.get(id)?.terms || id).includes(query));
+  if (query) {
+    for (const [id, row] of choices) {
+      if (!excluded.has(id) && row.terms.includes(query)) ids.push(id);
+      if (ids.length >= 50) break;
+    }
+  }
+  exceptions.replaceChildren();
+  exceptions.hidden = !ids.length;
+  retryChoices.hidden = !query || choicesLoading || !!choices.size;
+  exceptionStatus.textContent = !query || ids.length ? '' : choicesLoading ? 'Loading items…' :
+    choices.size ? 'No matching items.' : 'Open Rolimon’s Catalog and retry.';
+  for (const id of ids) {
+    const selected = excluded.has(id);
+    const label = choices.get(id)?.name || id;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.title = label === id ? id : label + ' · ' + id;
+    button.setAttribute('aria-label', (selected ? 'Remove ' : 'Exclude ') + button.title);
+    button.classList.toggle('selected', selected);
+    const name = document.createElement('span');
+    name.textContent = label;
+    button.appendChild(name);
+    button.addEventListener('click', () => {
+      if (selected) excluded.delete(id);
+      else excluded.add(id);
+      settingsDirty = true;
+      clearSettingsFeedback();
+      search.value = '';
+      renderExceptions();
+      exceptions.scrollTop = selected ? 0 : exceptions.scrollHeight;
+      search.focus();
+    });
+    exceptions.appendChild(button);
+  }
+}
+
+search.addEventListener('input', renderExceptions);
+search.addEventListener('keydown', event => {
+  if (event.key === 'ArrowDown' && exceptions.firstElementChild) {
+    event.preventDefault();
+    exceptions.firstElementChild.focus();
+  }
+});
+exceptions.addEventListener('keydown', event => {
+  const target = event.key === 'ArrowUp' ? event.target.previousElementSibling || search :
+    event.key === 'ArrowDown' ? event.target.nextElementSibling : event.key === 'Escape' ? search : null;
+  if (target) {
+    event.preventDefault();
+    target.focus();
+  }
+});
+
 function fillSettingsForm() {
   const visit = settingsVisit;
+  const fields = settingsView.querySelectorAll('input');
+  fields.forEach(field => { field.disabled = true; });
   loadDropCfg((cfg) => {
     if (visit !== settingsVisit || settingsDirty) return;
+    fields.forEach(field => { field.disabled = dropCfgInitFailed; });
+    savedCfg = cfg;
     writeSettingsFields(cfg);
+    saveSettings.disabled = dropCfgInitFailed;
+    if (!dropCfgInitFailed) document.getElementById('set-r0-low').focus();
   });
 }
 
 function writeSettingsFields(cfg) {
-  document.getElementById('set-tiers').value = (cfg.tiers || []).join(', ');
+  search.value = '';
   for (let i = 0; i < 3; i++) {
     const range = (cfg.price_ranges || [])[i];
     for (const key of ['low', 'high', 'tol'])
       document.getElementById('set-r' + i + '-' + key).value = String(range?.[key] ?? '');
   }
   document.getElementById('set-max-threshold').value = cfg.max_value_threshold;
-  document.getElementById('set-whitelist').value = (cfg.whitelist || []).join(', ');
+  excluded = new Set((Array.isArray(cfg.whitelist) ? cfg.whitelist : []).map(String));
+  renderExceptions();
 }
 
 // Reset edits only the draft. Save is the sole action that changes active filters.
@@ -364,7 +458,9 @@ const saveSettings = document.getElementById('btn-save-settings');
 resetSettings.addEventListener('click', () => {
   if (settingsSaving || resetSettings.disabled) return;
   clearSettingsFeedback();
-  writeSettingsFields({ ...DROP_DEFAULTS, tiers: DEFAULT_TIERS });
+  settingsView.querySelectorAll('input').forEach(field => { field.disabled = dropCfgInitFailed; });
+  writeSettingsFields(DROP_DEFAULTS);
+  saveSettings.disabled = dropCfgInitFailed;
   settingsDirty = true;
   settingsStatus.textContent = 'Defaults loaded. Save to apply.';
 });
@@ -382,12 +478,6 @@ function settingsError(message, field) {
 async function saveSettingsForm() {
   if (saveSettings.disabled) return;
   settingsVisit++;
-  const tiersField = document.getElementById('set-tiers');
-  const tiers = tiersField.value.split(/[,\r\n]+/).map(s => s.trim()).filter(Boolean).map(Number);
-  if (tiers.some((value, i) => !Number.isFinite(value) || value <= 0 || (i > 0 && value <= tiers[i - 1]))) {
-    settingsError('Enter positive tiers in ascending order.', tiersField);
-    return;
-  }
   const price_ranges = [];
   for (let i = 0; i < 3; i++) {
     const fields = ['low', 'high', 'tol'].map(key => document.getElementById('set-r' + i + '-' + key));
@@ -404,7 +494,7 @@ async function saveSettingsForm() {
     settingsError('Enter a positive threshold.', maxField);
     return;
   }
-  const whitelist = document.getElementById('set-whitelist').value.split(',').map(s => s.trim()).filter(Boolean);
+  const whitelist = [...excluded];
   settingsSaving = true;
   resetSettings.disabled = saveSettings.disabled = true;
   settingsStatus.textContent = 'Saving…';
@@ -412,15 +502,16 @@ async function saveSettingsForm() {
   settingsDirty = false;
   try {
     await extensionApi.storage.local.set({ rcfDefaultTiersLoaded: true, rcfDropCfg: {
-      max_value_threshold: maxT, price_ranges, whitelist, tiers,
+      ...savedCfg, max_value_threshold: maxT, price_ranges, whitelist,
     }});
+    refreshOnBack = true;
     if (!settingsDirty) {
       settingsStatus.textContent = 'Saved.';
       settingsStatus.dataset.state = 'ready';
     }
   } catch {
     settingsDirty = true;
-    settingsError('Could not save thresholds. Try again.');
+    settingsError('Could not save settings. Try again.');
   } finally {
     settingsSaving = resetSettings.disabled = saveSettings.disabled = false;
   }
@@ -450,12 +541,17 @@ function openSettings() {
   btnSettings.setAttribute('aria-expanded', 'true');
   settingsDirty = false;
   clearSettingsFeedback();
+  saveSettings.disabled = true;
+  search.value = '';
+  excluded.clear();
+  renderExceptions();
+  readChoices();
   fillSettingsForm();
-  document.getElementById('set-tiers').focus();
 }
 
 // Leaving the form must never silently discard typed values.
-settingsView.addEventListener('input', () => {
+settingsView.addEventListener('input', event => {
+  if (event?.target === search) return;
   settingsVisit++;
   settingsDirty = true;
   clearSettingsFeedback();
@@ -463,7 +559,8 @@ settingsView.addEventListener('input', () => {
 
 function leaveSettings() {
   if (settingsSaving) return;
-  if (settingsDirty && !confirm('Discard unsaved threshold changes?')) return;
+  if (settingsDirty && !confirm('Discard unsaved changes?')) return;
+  choicesRequest++;
   settingsVisit++;
   settingsDirty = false;
   settingsView.style.display = 'none';
@@ -473,6 +570,10 @@ function leaveSettings() {
   btnSettings.hidden = false;
   btnSettings.setAttribute('aria-expanded', 'false');
   btnSettings.focus();
+  if (refreshOnBack) {
+    refreshOnBack = false;
+    doExport();
+  }
 }
 
 document.getElementById('btn-close-settings').addEventListener('click', leaveSettings);

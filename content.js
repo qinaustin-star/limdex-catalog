@@ -47,6 +47,7 @@
         snapshot[key] = localStorage.getItem(key);
       }
     }
+    if (snapshot.rcf_drop_enabled === 'true') snapshot.rcf_drop_cfg = JSON.stringify(loadDropCfg());
     return snapshot;
   };
 
@@ -121,9 +122,16 @@
   }
 
   // --- Drop Detection (ported from the Unified App's finders/drop_detection.py) ---
-  // Config lives in localStorage rcf_drop_cfg (tiers/ranges/whitelist, edited in
+  // Config lives in localStorage rcf_drop_cfg (ranges/exceptions, edited in
   // the popup's gear settings); the on-page toggle state is rcf_drop_enabled.
   const DROP_CFG_KEY = 'rcf_drop_cfg';
+  const DEFAULT_TIERS = Object.freeze([
+    3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000,
+    10000, 11000, 12000, 13000, 14000, 15000, 16000, 18000, 20000,
+    22000, 24000, 26000, 28000, 30000, 32000, 35000, 38000, 40000,
+    42000, 45000, 48000, 50000, 55000, 60000, 65000, 70000, 75000,
+    80000, 85000, 90000, 95000, 100000,
+  ]);
   const DROP_DEFAULTS = {
     max_value_threshold: 100000,
     price_ranges: [
@@ -132,18 +140,18 @@
       { low: 20001, high: 100000, tol: 200 },
     ],
     whitelist: [],
-    tiers: [],
+    tiers: DEFAULT_TIERS,
   };
   function loadDropCfg() {
     try {
       const raw = localStorage.getItem(DROP_CFG_KEY);
       if (raw) {
         const cfg = JSON.parse(raw);
-        if (cfg && Array.isArray(cfg.tiers) && cfg.tiers.every(Number.isFinite) &&
+        if (cfg && (cfg.max_value_threshold === undefined || Number.isFinite(cfg.max_value_threshold)) &&
             (cfg.price_ranges === undefined || (Array.isArray(cfg.price_ranges) &&
               cfg.price_ranges.every(r => r && [r.low, r.high, r.tol].every(Number.isFinite)))) &&
             (cfg.whitelist === undefined || Array.isArray(cfg.whitelist))) {
-          return Object.assign({}, DROP_DEFAULTS, cfg);
+          return { ...DROP_DEFAULTS, ...cfg, tiers: DEFAULT_TIERS, whitelist: (cfg.whitelist || []).map(String) };
         }
       }
     } catch (e) {}
@@ -211,8 +219,8 @@
     if (st.drop) {
       // Drop Detection hides items that WOULD be removed by drop detection
       // (price/RAP collapsed below the previous value tier) and shows
-      // everything else. No tiers configured = nothing is a candidate.
-      if (st.drop.tiers.length && isDropCandidate(item, st.drop)) return false;
+      // everything else.
+      if (isDropCandidate(item, st.drop)) return false;
     }
     return true;
   }
@@ -300,40 +308,29 @@ function renderDropToggle(on) {
 
 // One place that actually applies the state - used by the on-page click,
 // by popup-driven RCF_DROP_STATE messages, and by the reload restore below.
-// Returns false when enabling is refused (no tiers configured).
-function setDropEnabled(enabling, quiet) {
-  if (enabling && !loadDropCfg().tiers.length) {
-    if (!quiet) alert('Set your value tiers in the extension popup settings (gear) first.');
-    return false;
-  }
+function setDropEnabled(enabling) {
   renderDropToggle(enabling);
   localStorage.setItem('rcf_drop_enabled', enabling ? 'true' : 'false');
   window.repagination_required = true;
   if (typeof window.filter_control_handler === 'function') window.filter_control_handler();
-  return true;
 }
 
 dropToggleBtn.addEventListener('click', () => {
   const enabling = !dropToggleBtn.classList.contains('btn-secondary');
   // Share the on-page toggle with other open catalog tabs.
-  if (setDropEnabled(enabling, false))
-    window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: enabling }, location.origin);
+  setDropEnabled(enabling);
+  window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: enabling }, location.origin);
 });
 
-// Popup-driven flips (applied live to an already-open page). If enabling is
-// refused here, announce the refusal so stored state corrects itself.
+// Apply popup edits without changing the on-page switch.
 window.addEventListener('message', (e) => {
   if (e.source !== window || e.origin !== location.origin || !e.data) return;
   if (e.data.from !== 'bridge') return;
   if (e.data.type === 'RCF_DROP_CONFIG' && dropDetectionEnabled()) {
-    const enabled = loadDropCfg().tiers.length > 0;
-    setDropEnabled(enabled, true);
-    if (!enabled) window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: false }, location.origin);
+    setDropEnabled(true);
     return;
   }
-  if (e.data.type !== 'RCF_DROP_STATE' || typeof e.data.enabled !== 'boolean') return;
-  if (!setDropEnabled(e.data.enabled, true))
-    window.postMessage({ type: 'RCF_DROP_STATE', from: 'page', enabled: false }, location.origin);
+  if (e.data.type === 'RCF_DROP_STATE' && typeof e.data.enabled === 'boolean') setDropEnabled(e.data.enabled);
 });
 // Restore enabled state from before the reload
 if (localStorage.getItem('rcf_drop_enabled') === 'true') renderDropToggle(true);
@@ -1156,6 +1153,22 @@ document.addEventListener('click', (e) => {
 
   // The site can have results before our saved filters are restored.
   let catalogReady = false;
+  // Include items hidden by active filters, so users can exempt a hidden drop.
+  window.addEventListener('message', event => {
+    if (event.source !== window || event.origin !== location.origin ||
+        event.data?.type !== 'RCF_CHOICES_REQUEST') return;
+    const choices = [];
+    if (catalogReady) {
+      for (const key in window.item_details) {
+        const row = window.item_details[key];
+        if (!Array.isArray(row) || !Number.isSafeInteger(row[25]) || row[25] <= 0 ||
+            typeof row[0] !== 'string' || !row[0]) continue;
+        choices.push([row[25], row[0].slice(0, 160), typeof row[15] === 'string' ? row[15].slice(0, 32) : '']);
+        if (choices.length >= 10000) break;
+      }
+    }
+    window.postMessage({ type: 'RCF_CHOICES_RESPONSE', choices }, location.origin);
+  });
   // Listen for export requests from the isolated-world bridge script,
   // which relays messages from the popup. postMessage is the only way to
   // cross the MAIN-world / ISOLATED-world boundary.

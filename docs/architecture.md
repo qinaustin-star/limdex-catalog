@@ -4,8 +4,10 @@ The [Chrome and Firefox store builds](../stores/BUILD.md) use an isolated
 `stores/bridge.js` on the catalog page. The popup requests numeric IDs from
 that tab. The page applies pending filter edits before returning the list.
 Configs and excluded IDs use the website’s local storage. The popup keeps
-theme and separator choices in its own origin. Browser extension storage
-mirrors Drop Detection settings to the catalog. These builds have no
+theme and separator choices in its own origin. The isolated bridge keeps Drop Detection
+rules in extension storage and passes only the IDs to hide to the page.
+For the exclusion picker, the popup requests catalog names, acronyms and
+IDs from the active catalog. It searches locally and saves only selected IDs. These builds have no
 background worker, native messaging, Deals or player page scripts.
 
 ## Chrome companion

@@ -8,8 +8,8 @@ const bridge = read('bridge.js');
 const main = read('drop_main.js');
 const origin = 'https://www.rolimons.com';
 const ready = { type: 'LIMDEX_FILTERS_READY' };
-const cfg = { tiers: [100, 500, 1000], price_ranges: [{ low: 0, high: 2500, tol: 50 }],
-  max_value_threshold: 2000, whitelist: ['44', '3456789012345'] };
+const cfg = { tiers: [100, 500, 1000], price_ranges: [{ low: 0, high: 10000, tol: 50 }],
+  max_value_threshold: 5000, whitelist: ['44', '3456789012345'] };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 function fixture({ pathname = '/catalog', config = cfg, consent = true, readStorage } = {}) {
@@ -65,8 +65,8 @@ function fixture({ pathname = '/catalog', config = cfg, consent = true, readStor
   const page = vm.createContext({ ...shared, localStorage, button, alert(message) { alerts.push(message); } });
   return {
     replies, posts, writes, alerts, reads, local, localStorage,
-    request(id = 'test') {
-      return onRequest?.({ type: 'RCF_EXPORT_REQUEST' }, { id }, data => replies.push(structuredClone(data)));
+    request(id = 'test', type = 'RCF_EXPORT_REQUEST') {
+      return onRequest?.({ type }, { id }, data => replies.push(structuredClone(data)));
     },
     receive(data, extra) {
       for (const listener of [...listeners.message]) listener({ source: window, origin, data, ...extra });
@@ -143,7 +143,7 @@ test('the popup gets one reply when the catalog is loading or unavailable', asyn
 
 const check = rows => ({ type: 'RCF_DROP_CHECK', rows });
 const result = ids => ({ type: 'RCF_DROP_RESULT', ids });
-const sample = [42, 600, 301, 700, 0];
+const sample = [42, 4000, 3301, 3700, 0];
 
 test('the store filter keeps unoccupied tiers when only 42000 items are listed', async () => {
   const b = fixture({ config: { tiers: [38000, 40000, 42000] } });
@@ -158,16 +158,16 @@ test('only return computed IDs, preserving strict previous tier, tolerance, proj
   await settle();
   b.setPressed(true);
   b.receive(check([
-    sample, [43, 600, 800, 449, 0], [44, 600, 301, 700, 0], [45, 600, 499, 499, 0],
-    [46, 600, 450, 500, 0], [47, 600, 499, 700, 1], [48, 600, 700, 300, 1],
-    [49, 500, 200, 200, 0], [50, 100, 0, 0, 0], [51, 2001, 300, 300, 0],
+    sample, [43, 4000, 3800, 3449, 0], [44, 4000, 3301, 3700, 0], [45, 4000, 3499, 3499, 0],
+    [46, 4000, 3450, 3500, 0], [47, 4000, 3499, 3700, 1], [48, 4000, 3700, 3300, 1],
+    [49, 3500, 3200, 3200, 0], [50, 3000, 0, 0, 0], [51, 5001, 300, 300, 0],
   ]));
   assert.deepEqual(b.posts, [ready, result([42, 43, 45, 47])]);
   b.receive(check([[99, 600, 1, 1, 0]]));
   assert.deepEqual(b.posts.at(-1), result([42, 43, 45, 47]));
   b.change({ rcfDropCfg: { newValue: { ...cfg, whitelist: ['42', '43', '44', '45', '47'] } } });
   assert.deepEqual(b.posts.at(-1), result([]));
-  b.change({ rcfDropCfg: { newValue: { tiers: [] } } });
+  b.change({ rcfDropCfg: { newValue: { tiers: [], price_ranges: [null] } } });
   assert.deepEqual(b.posts.at(-1), result(null));
   assert.deepEqual(b.writes, []);
 });
@@ -188,7 +188,7 @@ test('disable computation until needed and reject invalid, excessive, cross-fram
   b.receive(check([sample]));
   assert.deepEqual(b.posts.at(-1), result([42]));
   b.setPressed(false);
-  b.change({ rcfDropCfg: { newValue: { tiers: [100] } } });
+  b.change({ rcfDropCfg: { newValue: { whitelist: [42] } } });
   assert.deepEqual(b.posts, [ready, result([42])]);
 });
 
@@ -226,7 +226,7 @@ test('revocation and setting changes win over delayed startup reads', async () =
     let resolve;
     const b = fixture({ readStorage: () => new Promise(done => { resolve = done; }) });
     if (revoke) b.change({ rcfConsentV1: {} });
-    b.change({ rcfDropCfg: { newValue: { tiers: [100] } } });
+    b.change({ rcfDropCfg: { newValue: { whitelist: [42] } } });
     resolve({ rcfConsentV1: true, rcfDropCfg: cfg });
     await settle();
     b.setPressed(true);
@@ -279,7 +279,7 @@ test('Back refreshes changed rules once and ignores late reads from an earlier r
   saved = new Promise(done => { resolve = done; });
   b.history('pageshow');
   b.history('pagehide');
-  saved = { rcfConsentV1: true, rcfDropCfg: { tiers: [100] } };
+  saved = { rcfConsentV1: true, rcfDropCfg: { whitelist: [42] } };
   b.history('pageshow');
   await settle();
   resolve({ rcfConsentV1: false });
@@ -294,7 +294,7 @@ test('page toggle stays site-local, reloads, follows same partition and ignores 
   const items = {};
   for (const id of [42, 44]) {
     const row = [];
-    row[5] = 301; row[8] = 700; row[22] = 600; row[25] = id;
+    row[5] = 3301; row[8] = 3700; row[22] = 4000; row[25] = id;
     items['1:' + id] = row;
   }
   const b = fixture();
@@ -307,7 +307,7 @@ test('page toggle stays site-local, reloads, follows same partition and ignores 
   b.receive(b.posts.at(-1));
   assert.deepEqual(b.state(), [false, [42]]);
   assert.deepEqual(b.local, { rcf_drop_enabled: 'true' });
-  b.change({ rcfDropCfg: { newValue: { tiers: [100] } } });
+  b.change({ rcfDropCfg: { newValue: { whitelist: [42, 44] } } });
   b.receive(b.posts.at(-1));
   assert.deepEqual(b.state(), [false, []]);
   const restored = fixture();
@@ -331,4 +331,36 @@ test('page toggle stays site-local, reloads, follows same partition and ignores 
   assert.deepEqual(b.state(), [false, null]);
   assert.deepEqual(b.local, { rcf_drop_enabled: 'false' });
   assert.deepEqual(b.writes, []);
+});
+
+test('store ignores custom 25k tier and respects exempt items through filter edits', async () => {
+  const b = fixture({ config: { tiers: [24000, 25000, 26000], whitelist: ['44'] } });
+  await settle();
+  b.setPressed(true);
+  b.receive(check([[42, 26000, 24500, 24500, 0], [44, 26000, 22000, 22000, 0]]));
+  assert.deepEqual(b.posts.at(-1), result([]));
+  b.change({ rcfDropCfg: { newValue: { tiers: [] } } });
+  assert.deepEqual(b.posts.at(-1), result([44]));
+});
+
+test('the local picker gets validated names, acronyms and IDs only, while consent is active', async () => {
+  const b = fixture();
+  await settle();
+  const request = () => b.request('test', 'RCF_CHOICES_REQUEST');
+  const send = choices => b.receive({type: 'RCF_CHOICES_RESPONSE', choices});
+  assert.equal(b.request('other', 'RCF_CHOICES_REQUEST'), false);
+  assert.equal(request(), true);
+  b.receive({type:'RCF_EXPORT_RESPONSE', ids:[10]});
+  send([[101, 'Crown', 'CR']]);
+  assert.deepEqual(b.replies, [{choices:[['101','Crown','CR']]}]);
+  for (const row of [[1,{},'ABC'], [-7,'Name',''], [7,'X'.repeat(161),''], [7,'X','','extra']]) {
+    request();
+    send([row]);
+    assert.deepEqual(b.replies.at(-1), {error:'invalid'});
+  }
+  request();
+  b.change({rcfConsentV1:{newValue:false}});
+  send([[101, 'Crown', 'CR']]);
+  assert.deepEqual(b.replies.at(-1), {error:'revoked'});
+  assert.equal(request(), undefined);
 });
