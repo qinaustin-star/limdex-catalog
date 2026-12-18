@@ -80,7 +80,6 @@ function loadPopup(opts) {
   const chrome = {
     runtime: {
       lastError: null,
-      getURL: (p) => 'chrome-extension://test-id/' + p,
       sendNativeMessage: (host, payload, cb) => {
         nativeCalls.push({ host, payload });
         if (o.nativeError) {
@@ -133,10 +132,6 @@ function loadPopup(opts) {
     localStorage: makeLocalStorage(o.localSeed),
     fetch: (url) => {
       fetchCalls.push(url);
-      if (o.fetchImpl) return o.fetchImpl(url);
-      if (String(url).endsWith('Values.txt'))
-        return Promise.resolve({
-          ok: true, text: () => Promise.resolve(read('Values.txt')) });
       return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
     },
     navigator: { clipboard: { writeText: o.writeText || (() => Promise.resolve()) } },
@@ -555,10 +550,15 @@ test('profile tab has no injected cache-help paragraph', () => {
   assert.ok(!src.includes('aria-describedby'), 'no injected describedby');
 });
 
-// --- bundled Values.txt one-time tier seed ---
+// Original drop detection steps, including currently unoccupied values.
 const plain = (x) => JSON.parse(JSON.stringify(x));
-const BUNDLED_TIERS = read('Values.txt').split(/[,\r\n]+/)
-  .map((s) => s.trim()).filter(Boolean).map(Number);
+const DEFAULT_TIERS = [
+  3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000,
+  10000, 11000, 12000, 13000, 14000, 15000, 16000, 18000, 20000,
+  22000, 24000, 26000, 28000, 30000, 32000, 35000, 38000, 40000,
+  42000, 45000, 48000, 50000, 55000, 60000, 65000, 70000, 75000,
+  80000, 85000, 90000, 95000, 100000,
+];
 
 test('empty and unrelated tabs hide the export controls, keeping settings available', async () => {
   for (const options of [{ ids: [] }, { noReceiver: true }]) {
@@ -640,7 +640,7 @@ test('bad saved separator settings fall back to one ID per line', async () => {
   }
 });
 
-test('reset previews the bundled defaults and only Save writes them', async () => {
+test('reset previews the built-in defaults and only Save writes them', async () => {
   const previous = { tiers: [123], price_ranges: [], whitelist: ['42'], max_value_threshold: 456 };
   const { els, storageData } = loadPopup({ storage: {
     rcfDefaultTiersLoaded: true, rcfDropCfg: previous, rcfDropEnabled: true,
@@ -649,7 +649,7 @@ test('reset previews the bundled defaults and only Save writes them', async () =
   await flush();
   els['btn-reset-settings'].click();
   await flush();
-  assert.equal(els['set-tiers'].value, BUNDLED_TIERS.join(', '));
+  assert.equal(els['set-tiers'].value, DEFAULT_TIERS.join(', '));
   assert.equal(els['set-whitelist'].value, '');
   assert.equal(els['set-max-threshold'].value, '100000');
   assert.equal(els['set-r2-tol'].value, '200');
@@ -662,41 +662,43 @@ test('reset previews the bundled defaults and only Save writes them', async () =
   await flush();
   els['btn-save-settings'].click();
   await flush();
-  assert.deepEqual(plain(storageData.rcfDropCfg.tiers), BUNDLED_TIERS);
+  assert.deepEqual(plain(storageData.rcfDropCfg.tiers), DEFAULT_TIERS);
   assert.equal(storageData.rcfDropCfg.price_ranges.length, 3);
   assert.deepEqual(plain(storageData.rcfDropCfg.whitelist), []);
   assert.equal(storageData.rcfDropEnabled, true);
 });
 
-test('a late or failed reset cannot overwrite newer edits', async () => {
-  let resolve;
-  const { els } = loadPopup({
-    storage: { rcfDefaultTiersLoaded: true },
-    fetchImpl: () => new Promise(done => { resolve = done; }),
+test('reset immediately restores defaults without fetching or losing subsequent edits', async () => {
+  const { els, fetchCalls } = loadPopup({
+    storage: { rcfDefaultTiersLoaded: true, rcfDropCfg: { tiers: [123] } },
   });
   els['btn-settings'].click();
-  await flush();
   els['btn-reset-settings'].click();
-  assert.equal(els['btn-save-settings'].disabled, true);
+  assert.equal(els['set-tiers'].value, DEFAULT_TIERS.join(', '));
   els['set-tiers'].value = '450';
   els['settings-view'].listeners.input[0]();
-  resolve({ ok: true, text: async () => '100,200' });
   await flush();
   assert.equal(els['set-tiers'].value, '450');
-  els['btn-reset-settings'].click();
-  resolve({ ok: false });
-  await flush();
-  assert.equal(els['set-tiers'].value, '450');
-  assert.equal(els['settings-status'].dataset.state, 'error');
-  assert.equal(els['btn-reset-settings'].disabled, false);
   assert.equal(els['btn-save-settings'].disabled, false);
+  assert.deepEqual(fetchCalls, []);
 });
 
-test('fresh popup seeds tiers from bundled Values.txt once', async () => {
+test('a 42000 item keeps the 40000 previous tier even when the catalog has no 40000 item', async () => {
+  const { storageData } = loadPopup();
+  await flush();
+  const check = vm.runInNewContext(
+    '(' + slice(read('content.js'), 'function isDropCandidate', '// Reads all extended custom inputs') + ')');
+  for (const price of [39999, 40000]) {
+    const item = { 16: 42000, 5: price, 8: price, 25: 11 };
+    assert.equal(check(item, storageData.rcfDropCfg), price < 40000);
+  }
+});
+
+test('fresh popup seeds built-in tiers without a fetch', async () => {
   const { els, storageData, fetchCalls } = loadPopup();
   await flush();
-  assert.strictEqual(fetchCalls.length, 1);
-  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), BUNDLED_TIERS);
+  assert.deepEqual(fetchCalls, []);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), DEFAULT_TIERS);
   assert.strictEqual(storageData.rcfDefaultTiersLoaded, true);
   assert.strictEqual(storageData.rcfDropEnabled, false);
   assert.deepStrictEqual(plain(storageData.rcfDropCfg.price_ranges),
@@ -704,7 +706,7 @@ test('fresh popup seeds tiers from bundled Values.txt once', async () => {
   els['settings-view'].style.display = 'none';
   els['btn-settings'].click();
   await flush();
-  assert.strictEqual(els['set-tiers'].value, BUNDLED_TIERS.join(', '));
+  assert.strictEqual(els['set-tiers'].value, DEFAULT_TIERS.join(', '));
 });
 
 test('empty tiers with custom fields seeds only tiers', async () => {
@@ -712,7 +714,7 @@ test('empty tiers with custom fields seeds only tiers', async () => {
     whitelist: [7], max_value_threshold: 5, extra_flag: 'x' };
   const { storageData } = loadPopup({ storage: { rcfDropCfg: custom } });
   await flush();
-  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), BUNDLED_TIERS);
+  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), DEFAULT_TIERS);
   assert.deepStrictEqual(plain(storageData.rcfDropCfg.price_ranges), custom.price_ranges);
   assert.deepStrictEqual(plain(storageData.rcfDropCfg.whitelist), [7]);
   assert.strictEqual(storageData.rcfDropCfg.max_value_threshold, 5);
@@ -777,41 +779,32 @@ test('failed legacy migration does not mark tiers as loaded', async () => {
   assert.strictEqual(fetchCalls.length, 0);
 });
 
-test('concurrent nonempty save while bundle fetch is pending wins', async () => {
-  let release;
-  const gate = new Promise((r) => { release = r; });
-  const { storageData } = loadPopup({ fetchImpl: () => gate });
-  Object.assign(storageData, {
-    rcfDefaultTiersLoaded: true,
-    rcfDropCfg: { tiers: [42], price_ranges: [], whitelist: [] },
-  });
-  release({ ok: true, text: () => Promise.resolve(read('Values.txt')) });
-  await flush();
-  assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), [42]);
+test('a concurrent save wins over both the default seed and legacy migration', async () => {
+  for (const tiers of [[42], []]) {
+    const { storageData } = loadPopup({
+      noCfgKey: true,
+      localSeed: { rcf_drop_cfg: JSON.stringify({ tiers: [9, 99] }) },
+    });
+    Object.assign(storageData, {
+      rcfDefaultTiersLoaded: true,
+      rcfDropCfg: { tiers, price_ranges: [], whitelist: [] },
+    });
+    await flush();
+    assert.deepStrictEqual(plain(storageData.rcfDropCfg.tiers), tiers);
+  }
 });
 
-test('bundled file failure shows conditional error, preserves config', async () => {
-  const { els, storageData, fetchCalls } = loadPopup({
-    fetchImpl: () => Promise.resolve({ ok: false, status: 404 }),
-  });
+test('failed initial settings write leaves config intact and permits a later retry', async () => {
+  const { els, storageData } = loadPopup({ rejectConfigWrites: true });
   await flush();
-  assert.strictEqual(fetchCalls.length, 1);
   assert.strictEqual(storageData.rcfDropCfg, null);
   assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
-  els['settings-view'].style.display = 'none';
   els['btn-settings'].click();
   await flush();
-  assert.strictEqual(els['settings-status'].textContent, 'Could not load bundled tiers.');
-});
-
-test('non-ascending bundled file is rejected like a failure', async () => {
-  const { storageData } = loadPopup({
-    fetchImpl: () => Promise.resolve({
-      ok: true, text: () => Promise.resolve('500, 100, abc') }),
-  });
+  assert.strictEqual(els['settings-status'].textContent, 'Could not load settings.');
+  const retry = loadPopup({ storage: storageData });
   await flush();
-  assert.strictEqual(storageData.rcfDropCfg, null);
-  assert.notStrictEqual(storageData.rcfDefaultTiersLoaded, true);
+  assert.deepStrictEqual(plain(retry.storageData.rcfDropCfg.tiers), DEFAULT_TIERS);
 });
 
 test('settings hides the preview and restores the settings control focus on return', async () => {

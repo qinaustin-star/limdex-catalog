@@ -145,6 +145,14 @@ const check = rows => ({ type: 'RCF_DROP_CHECK', rows });
 const result = ids => ({ type: 'RCF_DROP_RESULT', ids });
 const sample = [42, 600, 301, 700, 0];
 
+test('the store filter keeps unoccupied tiers when only 42000 items are listed', async () => {
+  const b = fixture({ config: { tiers: [38000, 40000, 42000] } });
+  await settle();
+  b.setPressed(true);
+  b.receive(check([[11, 42000, 39999, 39999, 0], [12, 42000, 40000, 40000, 0]]));
+  assert.deepEqual(b.posts, [ready, result([11])]);
+});
+
 test('only return computed IDs, preserving strict previous tier, tolerance, projections, exceptions and max', async () => {
   const b = fixture();
   await settle();

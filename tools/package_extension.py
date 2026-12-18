@@ -7,7 +7,7 @@ from release_files import ROOT, check_path, git, inventory, revision, write_arch
 FILES = (
     "manifest.json", "presence.js", "bridge.js", "content.js", "deals_uncap.js", "profile.js",
     "icon16.png", "icon32.png", "icon48.png", "icon128.png", "palette.css",
-    "popup.html", "popup.css", "popup.js", "scrollbars.css", "Values.txt",
+    "popup.html", "popup.css", "popup.js", "scrollbars.css",
     "rolimons_sync_host.py", "install_host.bat", "uninstall_host.bat", "run_host.bat",
     "register_host.py", "LICENSE",
 )

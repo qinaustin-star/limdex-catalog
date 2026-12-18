@@ -20,7 +20,7 @@ class StorePackages(unittest.TestCase):
                 self.assertEqual(set(files), {
                     "manifest.json", "bridge.js", "content.js", "popup.css", "popup.html",
                     "popup.js", "consent.js", "icon16.png", "icon32.png", "icon48.png", "icon128.png",
-                    "palette.css", "scrollbars.css", "Values.txt", "LICENSE", "ATTRIBUTION.txt",
+                    "palette.css", "scrollbars.css", "LICENSE", "ATTRIBUTION.txt",
                 })
                 manifest = json.loads(files["manifest.json"])
                 self.assertEqual(manifest["manifest_version"], 3)

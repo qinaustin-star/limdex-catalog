@@ -13,7 +13,7 @@ else:
 
 TARGETS = ("chrome", "firefox")
 SHARED = ("icon16.png", "icon32.png", "icon48.png", "icon128.png", "palette.css",
-          "scrollbars.css", "Values.txt", "LICENSE")
+          "scrollbars.css", "LICENSE")
 CATALOG = "https://www.rolimons.com/catalog*"
 STORE_INPUTS = ("stores/bridge.js", "stores/drop_build.py", "stores/drop_main.js",
                 "stores/start-main.js", "stores/start-bridge.js", "stores/consent.js",

@@ -287,49 +287,37 @@ const DROP_DEFAULTS = {
 
 let dropCfgInitFailed = false;
 
-async function readDefaultTiers() {
-  const response = await fetch(extensionApi.runtime.getURL('Values.txt'));
-  if (!response.ok) throw new Error('Bundled tiers unavailable');
-  const tokens = (await response.text()).split(/[,\r\n]+/)
-    .map(s => s.trim()).filter(Boolean);
-  const tiers = tokens.map(Number);
-  if (!tiers.length || tiers.some((n, i) =>
-    !Number.isFinite(n) || n <= 0 || (i > 0 && n <= tiers[i - 1]))) {
-    throw new Error('Invalid bundled tiers');
-  }
-  return tiers;
-}
+// Keep unoccupied steps in the ladder even when today's catalog omits them.
+const DEFAULT_TIERS = Object.freeze([
+  3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000,
+  10000, 11000, 12000, 13000, 14000, 15000, 16000, 18000, 20000,
+  22000, 24000, 26000, 28000, 30000, 32000, 35000, 38000, 40000,
+  42000, 45000, 48000, 50000, 55000, 60000, 65000, 70000, 75000,
+  80000, 85000, 90000, 95000, 100000,
+]);
 
 async function initializeDropCfg() {
   const keys = ['rcfDropCfg', 'rcfDefaultTiersLoaded'];
   const saved = await extensionApi.storage.local.get(keys);
   if (saved.rcfDefaultTiersLoaded) return;
 
-  let cfg = saved.rcfDropCfg;
-  if (cfg === undefined) {
-    let legacy;
+  let legacy;
+  if (saved.rcfDropCfg === undefined) {
     try {
-      legacy = JSON.parse(localStorage.getItem('rcf_drop_cfg'));
+      const value = JSON.parse(localStorage.getItem('rcf_drop_cfg'));
+      if (value && typeof value === 'object' && !Array.isArray(value)) legacy = value;
     } catch (e) {}
-    if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
-      cfg = Object.assign({}, DROP_DEFAULTS, legacy);
-      await extensionApi.storage.local.set({ rcfDropCfg: cfg });
-    }
-  }
-  if (cfg && Array.isArray(cfg.tiers) && cfg.tiers.length) {
-    await extensionApi.storage.local.set({ rcfDefaultTiersLoaded: true });
-    return;
   }
 
-  const tiers = await readDefaultTiers();
-
-  // Recheck after reading the file so a concurrent settings save wins.
+  // Recheck before migrating so settings saved from another popup win.
   const latest = await extensionApi.storage.local.get(keys);
   if (latest.rcfDefaultTiersLoaded) return;
-  const current = Object.assign({}, DROP_DEFAULTS, latest.rcfDropCfg || cfg);
+  const current = latest.rcfDropCfg === undefined ? legacy : latest.rcfDropCfg;
   const changes = { rcfDefaultTiersLoaded: true };
-  if (!Array.isArray(current.tiers) || !current.tiers.length) {
-    changes.rcfDropCfg = Object.assign({}, current, { tiers });
+  if (!Array.isArray(current?.tiers) || !current.tiers.length) {
+    changes.rcfDropCfg = { ...DROP_DEFAULTS, ...current, tiers: DEFAULT_TIERS };
+  } else if (latest.rcfDropCfg === undefined) {
+    changes.rcfDropCfg = { ...DROP_DEFAULTS, ...current };
   }
   await extensionApi.storage.local.set(changes);
 }
@@ -343,7 +331,7 @@ async function loadDropCfg(cb) {
     dropCfgInitFailed = true;
   }
   if (dropCfgInitFailed) {
-    settingsStatus.textContent = 'Could not load bundled tiers.';
+    settingsStatus.textContent = 'Could not load settings.';
     settingsStatus.dataset.state = 'error';
   }
   cb(Object.assign({}, DROP_DEFAULTS, cfg || {}));
@@ -373,22 +361,12 @@ function writeSettingsFields(cfg) {
 // Reset edits only the draft. Save is the sole action that changes active filters.
 const resetSettings = document.getElementById('btn-reset-settings');
 const saveSettings = document.getElementById('btn-save-settings');
-resetSettings.addEventListener('click', async () => {
+resetSettings.addEventListener('click', () => {
   if (settingsSaving || resetSettings.disabled) return;
-  const visit = settingsVisit;
-  resetSettings.disabled = saveSettings.disabled = true;
-  try {
-    const tiers = await readDefaultTiers();
-    if (visit !== settingsVisit) return;
-    clearSettingsFeedback();
-    writeSettingsFields({ ...DROP_DEFAULTS, tiers });
-    settingsDirty = true;
-    settingsStatus.textContent = 'Defaults loaded. Save to apply.';
-  } catch {
-    if (visit === settingsVisit) settingsError('Could not load defaults.');
-  } finally {
-    resetSettings.disabled = saveSettings.disabled = false;
-  }
+  clearSettingsFeedback();
+  writeSettingsFields({ ...DROP_DEFAULTS, tiers: DEFAULT_TIERS });
+  settingsDirty = true;
+  settingsStatus.textContent = 'Defaults loaded. Save to apply.';
 });
 
 function settingsError(message, field) {
