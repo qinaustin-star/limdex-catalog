@@ -100,9 +100,9 @@ function loadPopup(opts) {
         return Promise.resolve(tabs);
       },
       sendMessage: async (_, message) => {
+        if (o.noReceiver) throw new Error('No receiver');
         if (message.type === 'RCF_CHOICES_REQUEST') return { choices: o.choices || [] };
         if (o.deferSendMessage) return new Promise(resolve => { deferred.sendMsgCb = resolve; });
-        if (o.noReceiver) throw new Error('No receiver');
         return { ids: o.ids || [11, 22, 33], filters: null };
       },
     },
@@ -221,6 +221,52 @@ test('exclusions use local name, acronym and ID search and save only selected ID
   assert.deepEqual(plain(storageData.rcfDropCfg.tiers), [100, 500]); // retained but ignored
   assert.equal(JSON.stringify(storageData).includes('Blue Hat'), false);
   assert.deepEqual(fetchCalls, []);
+});
+
+test('a catalog tab opened before consent needs a reload for both export and exclusions', async () => {
+  const { els } = loadPopup({ noReceiver: true, storage: { rcfDropCfg: { whitelist: ['99'] } } });
+  await flush();
+  assert.equal(els['status-text'].textContent, 'Open or reload Rolimon’s Catalog.');
+  els['btn-settings'].click();
+  await flush();
+  const search = els['exception-search'];
+  search.value = 'crown';
+  search.listeners.input[0]();
+  assert.equal(els['exception-status'].textContent, 'Open or reload Rolimon’s Catalog.');
+  assert.equal(els['retry-choices'].hidden, false);
+  search.value = '99';
+  search.listeners.input[0]();
+  assert.equal(els['exception-list'].children[0].getAttribute('aria-label'), 'Remove 99');
+});
+
+test('exact IDs, acronyms and names outrank 50 partial matches without losing selections', async () => {
+  const choices = Array.from({length: 60}, (_, i) => [String(7000 + i), 'Model 99 ' + i, 'MODELS']);
+  const whitelist = choices.map(row => row[0]);
+  choices.push(['81', 'Model', ''], ['82', 'Gem', 'MODEL'], ['99', 'Crown', 'C']);
+  const { els, storageData } = loadPopup({ choices, storage: { rcfDropCfg: { whitelist } } });
+  els['btn-settings'].click();
+  await flush();
+  const search = els['exception-search'];
+  const list = els['exception-list'];
+  assert.equal(list.children.length, 60);
+  search.value = ' modEL ';
+  search.listeners.input[0]();
+  assert.equal(list.children.length, 50);
+  assert.deepEqual(list.children.slice(0, 3).map(el => el.title),
+    ['Gem · 82', 'Model · 81', 'Model 99 0 · 7000']);
+  search.value = '99';
+  search.listeners.input[0]();
+  assert.equal(list.children.length, 50);
+  assert.equal(list.children[0].title, 'Crown · 99');
+  list.children[0].click();
+  assert.equal(list.children.length, 61);
+  search.value = '99';
+  search.listeners.input[0]();
+  assert.equal(list.children[0].getAttribute('aria-label'), 'Remove Crown · 99');
+  assert.equal(list.children.filter(el => el.title === 'Crown · 99').length, 1);
+  els['btn-save-settings'].click();
+  await flush();
+  assert.deepEqual(plain(storageData.rcfDropCfg.whitelist), [...whitelist, '99']);
 });
 
 test('popup has no drop-enabled toggle and never mutates rcfDropEnabled', async () => {

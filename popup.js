@@ -12,6 +12,7 @@ const customInput   = document.getElementById('custom-divider');
 const btnSettings   = document.getElementById('btn-settings');
 const settingsView  = document.getElementById('settings-view');
 const mainView      = document.getElementById('main-view');
+const catalogPrompt = 'Open or reload Rolimon’s Catalog.';
 
 let settingsDirty = false;
 let settingsSaving = false;
@@ -171,7 +172,7 @@ async function doExport() {
   try {
     response = await extensionApi.tabs.sendMessage(tab.id, { type: 'RCF_EXPORT_REQUEST' });
   } catch {
-    if (request === exportRequest) setStatus('', 'Open Rolimon’s Catalog and retry.');
+    if (request === exportRequest) setStatus('', catalogPrompt);
     return;
   }
   if (request !== exportRequest) return;
@@ -366,25 +367,41 @@ async function readChoices() {
   if (request !== choicesRequest) return;
   choicesLoading = false;
   for (const [id, name, acronym] of rows || []) {
-    choices.set(id, { name, terms: (name + ' ' + acronym + ' ' + id).toLowerCase() });
+    const lower = name.trim().toLowerCase();
+    const alias = acronym.trim().toLowerCase();
+    choices.set(id, { name, lower, alias, terms: lower + ' ' + alias + ' ' + id });
   }
   renderExceptions();
 }
 
-function renderExceptions() {
-  const query = search.value.trim().toLowerCase();
-  const ids = [...excluded].filter(id => !query || (choices.get(id)?.terms || id).includes(query));
-  if (query) {
-    for (const [id, row] of choices) {
-      if (!excluded.has(id) && row.terms.includes(query)) ids.push(id);
-      if (ids.length >= 50) break;
+function matchingExceptions(query) {
+  if (!query) return [...excluded];
+  const limit = 50;
+  const exact = [], acronyms = [], names = [], partials = [];
+  function match(id, row) {
+    if (id === query) exact.push(id);
+    else if (row?.alias === query) {
+      if (acronyms.length < limit) acronyms.push(id);
+    } else if (row?.lower === query) {
+      if (names.length < limit) names.push(id);
+    } else if (partials.length < limit && (row?.terms || id).includes(query)) {
+      partials.push(id);
     }
   }
+  // Keep selections first within each rank, even when the catalog is unavailable.
+  for (const id of excluded) match(id, choices.get(id));
+  for (const [id, row] of choices) if (!excluded.has(id)) match(id, row);
+  return exact.concat(acronyms, names, partials).slice(0, limit);
+}
+
+function renderExceptions() {
+  const query = search.value.trim().toLowerCase();
+  const ids = matchingExceptions(query);
   exceptions.replaceChildren();
   exceptions.hidden = !ids.length;
   retryChoices.hidden = !query || choicesLoading || !!choices.size;
   exceptionStatus.textContent = !query || ids.length ? '' : choicesLoading ? 'Loading items…' :
-    choices.size ? 'No matching items.' : 'Open Rolimon’s Catalog and retry.';
+    choices.size ? 'No matching items.' : catalogPrompt;
   for (const id of ids) {
     const selected = excluded.has(id);
     const label = choices.get(id)?.name || id;
